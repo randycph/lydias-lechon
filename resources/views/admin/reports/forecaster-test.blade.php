@@ -32,7 +32,7 @@
     }
 
     
-    $total_lechon_order = 0;
+    $total_lechon_order = collect($sizeCounts)->sum();
     $total_lechon_overall = 0;
     $total_misc = 0;
     $ex_array = ['Pantaga','Display','Alpha Size','Belly Pantaga'];
@@ -42,11 +42,7 @@
                                          
             if($j->isConfirm == 1 || $j?->payment_status == 'PAID'){
 
-                if(!in_array($j->jo_category,$ex_array) ){
-                    $total_lechon_order += $j->qty;
-                }
-                         
-                    $total_lechon_overall += $j->qty;
+                $total_lechon_overall += $j->qty;
             }
             
         }
