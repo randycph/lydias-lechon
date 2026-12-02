@@ -626,6 +626,7 @@ Route::group(['middleware' => ['authenticated', 'cmsUserOnly']], function () {
     // 08/04/2021 Ryan
     Route::get('/admin/update-sales-details/{id}', 'EcommerceControllers\SalesController@update_sales_details')->name('sales.update_details');
     // 11/18/2021 Ryan
+    Route::get('/sales-update-note/{id}', 'EcommerceControllers\SalesController@sales_update_note')->name('sales.update_note');
     Route::get('/sales-printout/{id}','EcommerceControllers\SalesController@sales_printout')->name('sales.print');
     Route::get('/sales-printout-delivery/{id}','EcommerceControllers\SalesController@sales_printout_delivery')->name('sales.print.delivery');
     Route::get('/sales-printout-driver/{id}','EcommerceControllers\SalesController@sales_printout_driver')->name('sales.print.driver');
