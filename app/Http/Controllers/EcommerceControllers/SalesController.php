@@ -2355,4 +2355,11 @@ class SalesController extends Controller
 
         return back()->with('success','Successfully deleted transaction');
     }
+
+    public function sales_update_note($id)
+    {
+        $sales = SalesHeader::findOrFail($id);
+        
+        return true;
+    }
 }
