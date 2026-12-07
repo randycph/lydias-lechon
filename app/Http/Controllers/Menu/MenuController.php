@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Menu;
 
+use App\Services\AuditTrail;
+
 use App\Helpers\ListingHelper;
 use App\Http\Controllers\Controller;
 use App\Models\Menu;
@@ -164,7 +166,7 @@ class MenuController extends Controller
                 $menu->update(['user_id' => auth()->id()]);
             }
 
-            $delete = Menu::whereIn('id', $menuIds)->delete();
+            $delete = app(AuditTrail::class)->deleteWhere(Menu::whereIn('id', $menuIds));
 
             if ($delete) {
                 return redirect()->route('menus.index')->with('success', __('standard.menu.delete_success'));
@@ -176,7 +178,7 @@ class MenuController extends Controller
 
     public function restore($menu)
     {
-        $restorePage = Menu::whereId($menu)->restore();
+        $restorePage = app(AuditTrail::class)->restoreWhere(Menu::whereId($menu));
 
         return back()->with('success', __('standard.menu.restore_success'));
     }
@@ -281,6 +283,6 @@ class MenuController extends Controller
 
     public function inactive_active_menu_except($menuId)
     {
-        Menu::where('is_active', 1)->where('id', '!=', $menuId)->update(['is_active' => 0]);
+        app(AuditTrail::class)->updateWhere(Menu::where('is_active', 1)->where('id', '!=', $menuId), ['is_active' => 0]);
     }
 }

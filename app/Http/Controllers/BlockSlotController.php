@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\AuditTrail;
+
 use App\EcommerceModel\Branch;
 use App\Helpers\ActivityLogger;
 use App\Models\BlockedSlot;
@@ -205,30 +207,30 @@ class BlockSlotController extends Controller
 
                     // Attach products
                     if (!empty($productIds)) {
-                        $blockedSlot->products()->sync($productIds);
+                        app(AuditTrail::class)->changeRelation($blockedSlot->products(), 'sync', $productIds);
                     }
 
                     // Attach categories
                     if (!empty($categoryIds)) {
-                        $blockedSlot->categories()->sync($categoryIds);
+                        app(AuditTrail::class)->changeRelation($blockedSlot->categories(), 'sync', $categoryIds);
                     }
                     
                     // Attach combo products
                     if (!empty($comboProductIds)) {
-                        $blockedSlot->comboProducts()->sync($comboProductIds);
+                        app(AuditTrail::class)->changeRelation($blockedSlot->comboProducts(), 'sync', $comboProductIds);
                     }
 
                     if (!empty($comboCategoryIds)) {
-                        $blockedSlot->comboCategories()->sync($comboCategoryIds);
+                        app(AuditTrail::class)->changeRelation($blockedSlot->comboCategories(), 'sync', $comboCategoryIds);
                     }
 
                     // Attach locations
                     if (!empty($locationIds)) {
-                        $blockedSlot->locations()->sync($locationIds);
+                        app(AuditTrail::class)->changeRelation($blockedSlot->locations(), 'sync', $locationIds);
                     }
 
                     if (!empty($cityIds)) {
-                        $blockedSlot->cities()->sync($cityIds);
+                        app(AuditTrail::class)->changeRelation($blockedSlot->cities(), 'sync', $cityIds);
                     }
 
                     continue;
@@ -248,23 +250,23 @@ class BlockSlotController extends Controller
                     ]);
 
                     if (!empty($productIds)) {
-                        $blockedSlot->products()->sync($productIds);
+                        app(AuditTrail::class)->changeRelation($blockedSlot->products(), 'sync', $productIds);
                     }
 
                     if (!empty($categoryIds)) {
-                        $blockedSlot->categories()->sync($categoryIds);
+                        app(AuditTrail::class)->changeRelation($blockedSlot->categories(), 'sync', $categoryIds);
                     }
 
                     if (!empty($locationIds)) {
-                        $blockedSlot->locations()->sync($locationIds);
+                        app(AuditTrail::class)->changeRelation($blockedSlot->locations(), 'sync', $locationIds);
                     }
 
                     if (!empty($cityIds)) {
-                        $blockedSlot->cities()->sync($cityIds);
+                        app(AuditTrail::class)->changeRelation($blockedSlot->cities(), 'sync', $cityIds);
                     }
 
                     if (!empty($comboProductIds)) {
-                        $blockedSlot->comboProducts()->sync($comboProductIds);
+                        app(AuditTrail::class)->changeRelation($blockedSlot->comboProducts(), 'sync', $comboProductIds);
                     }
                 }
             }
@@ -339,11 +341,11 @@ class BlockSlotController extends Controller
         ]);
 
         // SYNC RELATIONS
-        $block->products()->sync($productIds);
-        $block->categories()->sync($categoryIds);
-        $block->locations()->sync($locationIds);
-        $block->cities()->sync($cityIds);
-        $block->comboProducts()->sync($validated['combo_product_ids'] ?? []);
+        app(AuditTrail::class)->changeRelation($block->products(), 'sync', $productIds);
+        app(AuditTrail::class)->changeRelation($block->categories(), 'sync', $categoryIds);
+        app(AuditTrail::class)->changeRelation($block->locations(), 'sync', $locationIds);
+        app(AuditTrail::class)->changeRelation($block->cities(), 'sync', $cityIds);
+        app(AuditTrail::class)->changeRelation($block->comboProducts(), 'sync', $validated['combo_product_ids'] ?? []);
 
         return response()->json([
             'message' => 'Block updated successfully',
@@ -400,12 +402,12 @@ class BlockSlotController extends Controller
             ];
 
             foreach ($blocks as $block) {
-                $block->products()->detach();
-                $block->categories()->detach();
-                $block->locations()->detach();
-                $block->cities()->detach();
-                $block->comboProducts()->detach();
-                $block->comboCategories()->detach();
+                app(AuditTrail::class)->changeRelation($block->products(), 'detach');
+                app(AuditTrail::class)->changeRelation($block->categories(), 'detach');
+                app(AuditTrail::class)->changeRelation($block->locations(), 'detach');
+                app(AuditTrail::class)->changeRelation($block->cities(), 'detach');
+                app(AuditTrail::class)->changeRelation($block->comboProducts(), 'detach');
+                app(AuditTrail::class)->changeRelation($block->comboCategories(), 'detach');
                 $block->delete();
             }
 
@@ -501,12 +503,12 @@ class BlockSlotController extends Controller
                     'delete_month'
                 );
 
-                $block->products()->detach();
-                $block->categories()->detach();
-                $block->locations()->detach();
-                $block->cities()->detach();
-                $block->comboProducts()->detach();
-                $block->comboCategories()->detach();
+                app(AuditTrail::class)->changeRelation($block->products(), 'detach');
+                app(AuditTrail::class)->changeRelation($block->categories(), 'detach');
+                app(AuditTrail::class)->changeRelation($block->locations(), 'detach');
+                app(AuditTrail::class)->changeRelation($block->cities(), 'detach');
+                app(AuditTrail::class)->changeRelation($block->comboProducts(), 'detach');
+                app(AuditTrail::class)->changeRelation($block->comboCategories(), 'detach');
                 $block->delete();
             }
         });
@@ -724,7 +726,7 @@ class BlockSlotController extends Controller
             foreach ($blocks as $block) {
 
                 // combo products
-                $block->comboProducts()->sync($validated['combo_product_ids'] ?? []);
+                app(AuditTrail::class)->changeRelation($block->comboProducts(), 'sync', $validated['combo_product_ids'] ?? []);
             }
         });
 
@@ -769,12 +771,12 @@ class BlockSlotController extends Controller
             ])->where('group_id', $groupId)->get();
             
             foreach ($blocks as $block) {
-                $block->products()->detach();
-                $block->categories()->detach();
-                $block->locations()->detach();
-                $block->cities()->detach();
-                $block->comboProducts()->detach();
-                $block->comboCategories()->detach();
+                app(AuditTrail::class)->changeRelation($block->products(), 'detach');
+                app(AuditTrail::class)->changeRelation($block->categories(), 'detach');
+                app(AuditTrail::class)->changeRelation($block->locations(), 'detach');
+                app(AuditTrail::class)->changeRelation($block->cities(), 'detach');
+                app(AuditTrail::class)->changeRelation($block->comboProducts(), 'detach');
+                app(AuditTrail::class)->changeRelation($block->comboCategories(), 'detach');
                 $block->delete();
             }
 
@@ -888,34 +890,34 @@ class BlockSlotController extends Controller
 
     private function syncRelations($block, $productIds, $categoryIds, $locationIds, $cityIds, $comboIds, $comboCategoryIds)
     {
-        $block->products()->sync($productIds);
-        $block->categories()->sync($categoryIds);
-        $block->locations()->sync($locationIds);
-        $block->cities()->sync($cityIds);
-        $block->comboProducts()->sync($comboIds);
-        $block->comboCategories()->sync($comboCategoryIds);
+        app(AuditTrail::class)->changeRelation($block->products(), 'sync', $productIds);
+        app(AuditTrail::class)->changeRelation($block->categories(), 'sync', $categoryIds);
+        app(AuditTrail::class)->changeRelation($block->locations(), 'sync', $locationIds);
+        app(AuditTrail::class)->changeRelation($block->cities(), 'sync', $cityIds);
+        app(AuditTrail::class)->changeRelation($block->comboProducts(), 'sync', $comboIds);
+        app(AuditTrail::class)->changeRelation($block->comboCategories(), 'sync', $comboCategoryIds);
     }
 
     private function attachRelations($blockedSlot, $validated)
     {
         if (!empty($validated['product_ids'])) {
-            $blockedSlot->products()->attach($validated['product_ids']);
+            app(AuditTrail::class)->changeRelation($blockedSlot->products(), 'attach', $validated['product_ids']);
         }
 
         if (!empty($validated['category_ids'])) {
-            $blockedSlot->categories()->attach($validated['category_ids']);
+            app(AuditTrail::class)->changeRelation($blockedSlot->categories(), 'attach', $validated['category_ids']);
         }
 
         if (!empty($validated['location_ids'])) {
-            $blockedSlot->locations()->attach($validated['location_ids']);
+            app(AuditTrail::class)->changeRelation($blockedSlot->locations(), 'attach', $validated['location_ids']);
         }
 
         if (!empty($validated['city_ids'])) {
-            $blockedSlot->cities()->attach($validated['city_ids']);
+            app(AuditTrail::class)->changeRelation($blockedSlot->cities(), 'attach', $validated['city_ids']);
         }
 
         if (!empty($validated['combo_product_ids'])) {
-            $blockedSlot->comboProducts()->attach($validated['combo_product_ids']);
+            app(AuditTrail::class)->changeRelation($blockedSlot->comboProducts(), 'attach', $validated['combo_product_ids']);
         }
     }
 

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Product;
 
+use App\Services\AuditTrail;
+
 use App\Http\Controllers\Controller;
 use App\Helpers\ListingHelper;
 use App\Http\Requests\ProductRequest;
@@ -263,7 +265,7 @@ class ProductController extends Controller
 
         if ($request->has('addons') && count($request->addons) > 0) {
             // First, delete existing addons (clear old ones)
-            ProductAddon::where('product_id', $product->id)->delete();
+            app(AuditTrail::class)->deleteWhere(ProductAddon::where('product_id', $product->id));
     
             // Then, insert new addons
             foreach ($request->addons as $addonId) {
@@ -274,7 +276,7 @@ class ProductController extends Controller
             }
         } else {
             // If no addons selected, clear all existing addons
-            ProductAddon::where('product_id', $product->id)->delete();
+            app(AuditTrail::class)->deleteWhere(ProductAddon::where('product_id', $product->id));
         }
 
 //        if($colors <> $request->colors || $sizes <> $request->sizes){
@@ -377,14 +379,14 @@ class ProductController extends Controller
     public function restore($id)
     {
         Product::withTrashed()->find($id)->update(['created_by' => Auth::id() ]);
-        Product::whereId($id)->restore();
+        app(AuditTrail::class)->restoreWhere(Product::whereId($id));
 
         return back()->with('success', __('standard.products.product.restore_product_success'));
     }
 
     public function change_status($id,$status)
     {
-        Product::where('id',$id)->update([
+        app(AuditTrail::class)->updateWhere(Product::where('id',$id), [
             'status' => $status,
             'created_by' => Auth::id()
         ]);
@@ -407,7 +409,7 @@ class ProductController extends Controller
         $products = explode("|", $request->products);
 
         foreach ($products as $product) {
-            $publish = Product::where('status', '!=', $request->status)->whereId($product)->update([
+            $publish = app(AuditTrail::class)->updateWhere(Product::where('status', '!=', $request->status)->whereId($product), [
                 'status'  => $request->status,
                 'created_by' => Auth::id()
             ]);
@@ -421,8 +423,8 @@ class ProductController extends Controller
         $products = explode("|",$request->products);
 
         foreach($products as $product){
-            Product::whereId($product)->update(['created_by' => Auth::id() ]);
-            Product::whereId($product)->delete();
+            app(AuditTrail::class)->updateWhere(Product::whereId($product), ['created_by' => Auth::id() ]);
+            app(AuditTrail::class)->deleteWhere(Product::whereId($product));
         }
 
         return back()->with('success', __('standard.products.product.multiple_delete_success'));

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Settings;
 
+use App\Services\AuditTrail;
+
 use App\Helpers\ListingHelper;
 use App\Http\Requests\UserRequest;
 use App\Mail\AddNewUserMail;
@@ -251,7 +253,7 @@ class UserController extends Controller
             'user_type'      => 'cms',
             'production_branch_id' => $productionBranches,
         ]);
-        UserBranch::where('user_id',$user->id)->delete();
+        app(AuditTrail::class)->deleteWhere(UserBranch::where('user_id', $user->id));
         if($user){
             if($role->has_branches == 1){
                 $data = $request->all();

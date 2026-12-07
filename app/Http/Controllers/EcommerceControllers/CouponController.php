@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\EcommerceControllers;
 
+use App\Services\AuditTrail;
+
 use App\EcommerceModel\Branch;
 use App\EcommerceModel\Cart;
 use App\Http\Controllers\Controller;
@@ -334,7 +336,7 @@ class CouponController extends Controller
             'status' => 'required|in:active,inactive',
         ]);
 
-        DB::table('coupon_new')->insert([
+        app(AuditTrail::class)->insertTable(DB::table('coupon_new'), [
             'coupon_name'     => $request->coupon_name,
             'coupon_desc'     => $request->coupon_desc,
             'code'            => $request->coupon_code,
@@ -491,7 +493,7 @@ class CouponController extends Controller
             ];
 
     
-        DB::table('coupon_new')->where('id', $id)->update($data);
+        app(AuditTrail::class)->updateTable(DB::table('coupon_new')->where('id', $id), $data);
 
         return redirect()->route('coupons.index')->with('success', 'Coupon updated successfully.');
     }
@@ -508,9 +510,7 @@ class CouponController extends Controller
             ]);
         }
 
-        DB::table('coupon_new')
-            ->where('id', $id)
-            ->delete();
+        app(AuditTrail::class)->deleteTable(DB::table('coupon_new')->where('id', $id));
 
         return redirect()
             ->route('coupons.index')
@@ -883,7 +883,7 @@ class CouponController extends Controller
 
     public function restore($coupon){
         Coupon::withTrashed()->find($coupon)->update(['status' => 'INACTIVE','user_id' => Auth::id() ]);
-        Coupon::whereId($coupon)->restore();
+        app(AuditTrail::class)->restoreWhere(Coupon::whereId($coupon));
 
         return back()->with('success', __('standard.coupons.restore_promo_success'));
     }
@@ -893,7 +893,7 @@ class CouponController extends Controller
         $coupons = explode("|", $request->coupons);
 
         foreach ($coupons as $coupon) {
-            $publish = Coupon::where('status', '!=', $request->status)->whereId($coupon)->update([
+            $publish = app(AuditTrail::class)->updateWhere(Coupon::where('status', '!=', $request->status)->whereId($coupon), [
                 'status'  => $request->status,
                 'user_id' => Auth::id()
             ]);
@@ -907,8 +907,8 @@ class CouponController extends Controller
         $coupons = explode("|",$request->coupons);
 
         foreach($coupons as $coupon){
-            Coupon::whereId($coupon)->update(['user_id' => Auth::id() ]);
-            Coupon::whereId($coupon)->delete();
+            app(AuditTrail::class)->updateWhere(Coupon::whereId($coupon), ['user_id' => Auth::id() ]);
+            app(AuditTrail::class)->deleteWhere(Coupon::whereId($coupon));
         }
 
         return back()->with('success', __('standard.coupons.multiple_delete_success'));
@@ -1481,7 +1481,7 @@ class CouponController extends Controller
         }
 
 
-        DB::table('coupon_redemptions')->insert([
+        app(AuditTrail::class)->insertTable(DB::table('coupon_redemptions'), [
             'user_id' => $userId,
             'coupon_id' => $id,
             'redeemed_at' => now()

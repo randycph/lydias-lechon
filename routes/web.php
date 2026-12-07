@@ -445,7 +445,7 @@ Route::group(['middleware' => ['authenticated', 'cmsUserOnly']], function () {
     Route::get('/admin/customers/search', [WebController::class, 'search'])->name('admin.customers.search');
 
     // Audit
-    Route::get('/admin/audit/index', 'Settings\LogsController@index')->name('settings.audit');
+    Route::get('/admin/audit/index', 'Settings\AuditTrailController@index')->name('settings.audit');
     Route::get('/admin/log-search/', 'Settings\LogsController@search')->name('logs.search');
     //
 

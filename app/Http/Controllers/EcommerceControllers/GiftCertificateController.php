@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\EcommerceControllers;
 
+use App\Services\AuditTrail;
+
 use App\Http\Requests\GiftCertificateRequest;
 use App\Models\Permission;
 use Illuminate\Http\Request;
@@ -232,7 +234,7 @@ class GiftCertificateController extends Controller
         if ($ids) {
 
             foreach ($ids as $id) {
-                GiftCertificate::where('id', $id)->where('status', 'Unused')->update([
+                app(AuditTrail::class)->updateWhere(GiftCertificate::where('id', $id)->where('status', 'Unused'), [
                     'status'  => 'Used',
                     'sales_header_id'  => $sale->id,
                     'claimed_at'  => now(),
@@ -272,8 +274,8 @@ class GiftCertificateController extends Controller
         $giftcertificate = explode("|", $request->pages);
 
         foreach ($giftcertificate as $gc) {
-            GiftCertificate::whereId($gc)->update(['user_id' => Auth::id()]);
-            GiftCertificate::whereId($gc)->delete();
+            app(AuditTrail::class)->updateWhere(GiftCertificate::whereId($gc), ['user_id' => Auth::id()]);
+            app(AuditTrail::class)->deleteWhere(GiftCertificate::whereId($gc));
         }
 
         return back()->with('success', 'Successfully deleted gift certificate(s)!');
@@ -282,7 +284,7 @@ class GiftCertificateController extends Controller
     public function restore($id)
     {
         GiftCertificate::withTrashed()->find($id)->update(['user_id' => Auth::id()]);
-        GiftCertificate::whereId($id)->restore();
+        app(AuditTrail::class)->restoreWhere(GiftCertificate::whereId($id));
 
         return back()->with('success', 'Successfully restored gift certificate!');
     }

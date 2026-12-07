@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Settings;
 
+use App\Services\AuditTrail;
+
 use App\Helpers\PanelHelper;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
@@ -200,7 +202,7 @@ class PermissionController extends Controller
 
     public function restore($id){
         Permission::withTrashed()->find($id)->update(['user_id' => Auth::id() ]);
-        Permission::whereId($id)->restore();
+        app(AuditTrail::class)->restoreWhere(Permission::whereId($id));
 
         return back()->with('success', __('standard.account_management.permissions.restore_success'));
     }

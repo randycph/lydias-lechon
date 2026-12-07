@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\EcommerceControllers;
 
+use App\Services\AuditTrail;
+
 use App\EcommerceModel\CouponCart;
 use App\Models\Permission;
 use Illuminate\Http\Request;
@@ -107,7 +109,7 @@ class PaymayatestController extends Controller
             ]);
 
             if ($salesHeader->delivery_status == 'Waiting for Payment' || $salesHeader->delivery_status == '' || is_null($salesHeader->delivery_status)) {
-                SalesHeader::whereId($salesHeader->id)->update(['delivery_status' => 'Processing Stock']);
+                app(AuditTrail::class)->updateWhere(SalesHeader::whereId($salesHeader->id), ['delivery_status' => 'Processing Stock']);
             }
 
             // =========================
@@ -124,7 +126,7 @@ class PaymayatestController extends Controller
                 ]);
 
                 if ($sub->delivery_status == 'Waiting for Payment' || $sub->delivery_status == '' || is_null($sub->delivery_status)) {
-                    SalesHeader::whereId($sub->id)->update(['delivery_status' => 'Processing Stock']);
+                    app(AuditTrail::class)->updateWhere(SalesHeader::whereId($sub->id), ['delivery_status' => 'Processing Stock']);
                 }
 
                 $sub->assign_to_production_branch($sub, 1);
@@ -135,8 +137,10 @@ class PaymayatestController extends Controller
 
             // Mark coupon as used
             if ($salesHeader->discount_amount > 0) {
-                CouponCart::where('sales_header_id', $salesHeader->id)
-                    ->update(['status' => 1]);
+                app(AuditTrail::class)->updateWhere(
+                    CouponCart::where('sales_header_id', $salesHeader->id),
+                    ['status' => 1]
+                );
             }
 
             return true;
@@ -171,7 +175,7 @@ class PaymayatestController extends Controller
             'subject_id'         => $_GET['id'],
             'ip_address'         => request()->ip(),
         ]);
-        $update = SalesPayment::whereId($_GET['id'])->update([
+        $update = app(AuditTrail::class)->updateWhere(SalesPayment::whereId($_GET['id']), [
             'status' => 'CANCELLED'
         ]);
         // $delete = SalesPayment::whereId($_GET['id'])->delete();
@@ -195,7 +199,7 @@ class PaymayatestController extends Controller
             'subject_id'         => $_GET['id'],
             'ip_address'         => request()->ip(),
         ]);
-        $update = SalesPayment::whereId($_GET['id'])->update([
+        $update = app(AuditTrail::class)->updateWhere(SalesPayment::whereId($_GET['id']), [
             'status' => 'CANCELLED'
         ]);
         // $delete = SalesPayment::whereId($_GET['id'])->delete();
@@ -218,7 +222,7 @@ class PaymayatestController extends Controller
                 }
                 else{
                     if($payment->status <> 'PAID'){
-                        $update_payment = SalesPayment::where('receipt_number',$request->id)->update([
+                        $update_payment = app(AuditTrail::class)->updateWhere(SalesPayment::where('receipt_number', $request->id), [
                             'amount' => $request->amount,
                             'status' => 'PAID'
                         ]);
@@ -231,7 +235,7 @@ class PaymayatestController extends Controller
                             $sale->save();
 
                             if ($sale->delivery_status == 'Waiting for Payment' || $sale->delivery_status == '' || is_null($sale->delivery_status)) {
-                                SalesHeader::whereId($sale->id)->update(['delivery_status' => 'Processing Stock']);
+                                app(AuditTrail::class)->updateWhere(SalesHeader::whereId($sale->id), ['delivery_status' => 'Processing Stock']);
                             }
                         }
                         return response('Ok', 200);   
@@ -246,7 +250,7 @@ class PaymayatestController extends Controller
     }
 
     public function failure_wh(Request $request){
-        $update = SalesPayment::where('receipt_number',$request->id)->update([
+        $update = app(AuditTrail::class)->updateWhere(SalesPayment::where('receipt_number', $request->id), [
             'status' => 'CANCELLED'
         ]);
         // $update = SalesPayment::where('receipt_number',$request->id)->delete();
@@ -255,7 +259,7 @@ class PaymayatestController extends Controller
     }
 
     public function expired_wh(Request $request){
-        // $update = SalesPayment::where('receipt_number',$request->id)->update([
+        // $update = app(AuditTrail::class)->updateWhere(SalesPayment::where('receipt_number', $request->id), [
         //     'status' => 'CANCELLED'
         // ]);
         // $update = SalesPayment::where('receipt_number',$request->id)->delete();

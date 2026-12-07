@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\EcommerceControllers;
 
+use App\Services\AuditTrail;
+
 use App\AutoshipModel\Autoship;
 use App\AutoshipModel\AutoshipDetail;
 use App\EcommerceModel\Cart;
@@ -131,7 +133,7 @@ class CheckoutController extends Controller
         //    // foreach($products as $product){
 
         //    // }
-        $delete_products = Cart::where('user_id',Auth::id())->delete();
+        $delete_products = app(AuditTrail::class)->deleteWhere(Cart::where('user_id',Auth::id()));
         return redirect()->route('profile.sales')->with('message', 'Transaction Completed!');
     }
 
@@ -278,13 +280,13 @@ class CheckoutController extends Controller
             }
         }
 
-        $update_header = SalesHeader::whereId($salesHeader->id)->update([
+        $update_header = app(AuditTrail::class)->updateWhere(SalesHeader::whereId($salesHeader->id), [
             'gross_amount' => $grand_gross,
             'tax_amount' => $grand_tax,
             'net_amount' => $grand_gross
         ]);
 
-        Cart::where('user_id', Auth::id())->delete();
+        app(AuditTrail::class)->deleteWhere(Cart::where('user_id', Auth::id()));
 
         return view('theme.'.config('app.frontend_template').'.ecommerce.cart.paynamics-sender', compact('products','requestId', 'member'));
     }
@@ -322,7 +324,7 @@ class CheckoutController extends Controller
                         //SUCCESS TRANSACTION
                         $sales = SalesHeader::where('order_number', $application->request_id);
                         if ($sales) {
-                            $sales->update([
+                            app(AuditTrail::class)->updateWhere($sales, [
                                 'status' => 'PAID',
                                 'response_code' => $body,
                                 'delivery_status' => 'Processing Stock'

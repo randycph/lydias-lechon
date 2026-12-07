@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\AuditTrail;
+
 use App\Helpers\ListingHelper;
 use App\Helpers\Webfocus\Setting;
 
@@ -319,9 +321,9 @@ class PageController extends Controller
         $pages = explode("|", $request->pages);
 
         foreach ($pages as $page) {
-            $publish = Page::where('status', '!=', $request->status)
-            ->whereId($page)
-            ->update([
+            $publish = app(AuditTrail::class)->updateWhere(
+                Page::where('status', '!=', $request->status)->whereId($page),
+                [
                 'status'  => $request->status,
                 'user_id' => Auth::user()->id
             ]);
@@ -354,7 +356,7 @@ class PageController extends Controller
     public function restore($page)
     {
         Page::withTrashed()->find($page)->update(['user_id' => Auth::id() ]);
-        $restorePage = Page::whereId($page)->restore();
+        $restorePage = app(AuditTrail::class)->restoreWhere(Page::whereId($page));
 
         return back()->with('success', __('standard.pages.restore_success'));
     }

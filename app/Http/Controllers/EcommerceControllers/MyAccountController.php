@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\EcommerceControllers;
 
+use App\Services\AuditTrail;
+
 use App\EcommerceModel\Cart;
 use App\EcommerceModel\SalesHeader;
 use App\Models\Page;
@@ -60,14 +62,14 @@ class MyAccountController extends Controller
     public function update_personal_info(Request $request)
     {   
         if($request->is_org==1){
-            $user_add = User::whereId(Auth::id())->update([
+            $user_add = app(AuditTrail::class)->updateWhere(User::whereId(Auth::id()), [
                 'organization' => $request->organization,
                 'birthday' => $request->birthday,
                 'contact_person' => $request->contact_person
             ]);
         }
         else{
-            $user_add = User::whereId(Auth::id())->update([
+            $user_add = app(AuditTrail::class)->updateWhere(User::whereId(Auth::id()), [
                 'firstname' => $request->firstname,
                 'lastname' => $request->lastname,
                 'birthday' => $request->birthday
@@ -79,7 +81,7 @@ class MyAccountController extends Controller
     public function update_contact_info(Request $request)
     {
         $route = route('my-account.manage-account').'?tab=contact-information';
-        $user_add = User::whereId(Auth::id())->update([
+        $user_add = app(AuditTrail::class)->updateWhere(User::whereId(Auth::id()), [
             'contact_tel' => $request->tel,
             'contact_mobile' => $request->mobile,
             'contact_fax' => $request->fax,
@@ -91,7 +93,7 @@ class MyAccountController extends Controller
     public function update_address_info(Request $request)
     {
         $route = route('my-account.manage-account').'?tab=tab=my-address';
-        $user_add = User::whereId(Auth::id())->update([
+        $user_add = app(AuditTrail::class)->updateWhere(User::whereId(Auth::id()), [
             'address_street' => $request->address_delivery_street,
             'address_city' => $request->address_delivery_city,
             'address_region' => $request->address_delivery_province,

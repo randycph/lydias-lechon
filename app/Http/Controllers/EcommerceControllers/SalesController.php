@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\EcommerceControllers;
 
+use App\Services\AuditTrail;
+
 use App\Http\Controllers\Controller;
 
 use App\Models\Album;
@@ -265,21 +267,21 @@ class SalesController extends Controller
         // }
         
         if ($request->has('open_date') && $request->open_date == 'on') {
-            SalesHeader::whereId($request->update_dateneeded_id)->update([
+            app(AuditTrail::class)->updateWhere(SalesHeader::whereId($request->update_dateneeded_id), [
                 'delivery_status' => 'Open Date'
             ]);
 
-            SalesDetail::where('sales_header_id',$request->update_dateneeded_id)->update([
+            app(AuditTrail::class)->updateWhere(SalesDetail::where('sales_header_id',$request->update_dateneeded_id), [
                 'delivery_date' => null
             ]);
 
         } else {
             if ($sales->delivery_status == 'Open Date') {
-                SalesHeader::whereId($request->update_dateneeded_id)->update([
+                app(AuditTrail::class)->updateWhere(SalesHeader::whereId($request->update_dateneeded_id), [
                     'delivery_status' => ''
                 ]);
             } else {
-                SalesHeader::whereId($request->update_dateneeded_id)->update([
+                app(AuditTrail::class)->updateWhere(SalesHeader::whereId($request->update_dateneeded_id), [
                     'delivery_status' => $sales->delivery_status // keep existing status if not open date
                 ]);
             }
@@ -297,7 +299,7 @@ class SalesController extends Controller
         }
 
         if ($request->has('order_type') && auth()->user()->id == 2) {
-            SalesHeader::whereId($request->update_dateneeded_id)->update([
+            app(AuditTrail::class)->updateWhere(SalesHeader::whereId($request->update_dateneeded_id), [
                 'order_type' => $request->order_type
             ]);
 
@@ -476,6 +478,16 @@ class SalesController extends Controller
                 ]);
             });
         $data = SalesPayment::whereId($request->confirm_payment_id)->first();
+        app(AuditTrail::class)->record(
+            'payment_confirmed',
+            'confirmed ' . $data->payment_type . ' payment for transaction #' . $data->sales->order_number,
+            [
+                'subject_type' => SalesPayment::class,
+                'subject_id' => (string) $data->id,
+                'reference' => $data->sales->order_number,
+            ]
+        );
+
         if($data->payment_type == 'Gift Cert'){
 
             $update_gift_cert = GiftCertificate::where('code',$data->receipt_number)->where('isApproved','<>','1')
@@ -571,7 +583,7 @@ class SalesController extends Controller
     }
 
     public function update_delivery_fee(Request $request){
-        $update_delivery_fee = SalesHeader::whereId($request->delfee_sales_id)->update([
+        $update_delivery_fee = app(AuditTrail::class)->updateWhere(SalesHeader::whereId($request->delfee_sales_id), [
             'delivery_fee_amount' => $request->delfee
         ]);
 
@@ -582,13 +594,13 @@ class SalesController extends Controller
         $new_gross = $dets + $sales->delivery_fee_amount;
         $new_net = ($dets + $sales->delivery_fee_amount) - $sales->discount_amount;
 
-        SalesHeader::whereId($request->delfee_sales_id)->update([
+        app(AuditTrail::class)->updateWhere(SalesHeader::whereId($request->delfee_sales_id), [
             'gross_amount' => $new_gross,
             'net_amount' => $new_net
         ]);
 
         if ($sales->payment_status == 'PAID' && $new_net > SalesHeader::paid($sales->id)) {
-            SalesHeader::whereId($request->delfee_sales_id)->update([
+            app(AuditTrail::class)->updateWhere(SalesHeader::whereId($request->delfee_sales_id), [
                 'payment_status' => 'PENDING'
             ]);
         }
@@ -630,7 +642,7 @@ class SalesController extends Controller
         }
             
         if ($sales->delivery_status == 'Waiting for Payment' || $sales->delivery_status == '' || is_null($sales->delivery_status)) {
-            SalesHeader::whereId($sales->id)->update(['delivery_status' => 'Processing Stock']);
+            app(AuditTrail::class)->updateWhere(SalesHeader::whereId($sales->id), ['delivery_status' => 'Processing Stock']);
         }
         $sms = new Sms();
         $sms->send_sms($sales->customer_contact_number, 'confirm_order', $sales);
@@ -640,8 +652,8 @@ class SalesController extends Controller
 
     public function disapprove_payment($id){
         $data = SalesPayment::withTrashed()->whereId($id)->first();
-        $s = SalesPayment::whereId($id)->update(['status' => 'CANCELLED']);
-        $s = SalesPayment::whereId($id)->delete();
+        $s = app(AuditTrail::class)->updateWhere(SalesPayment::whereId($id), ['status' => 'CANCELLED']);
+        $s = app(AuditTrail::class)->deleteWhere(SalesPayment::whereId($id));
         $data = SalesPayment::withTrashed()->whereId($id)->first();
 
         if(strlen($data->sales->email) > 5){
@@ -1435,7 +1447,7 @@ class SalesController extends Controller
             $data['job_order_id'] = $request->del_id;
             $data['type'] = 'joborder';
 
-            JobOrder::whereId($request->del_id)->update([
+            app(AuditTrail::class)->updateWhere(JobOrder::whereId($request->del_id), [
                 'delivery_status' => $request->delivery_status
             ]);
 
@@ -1494,7 +1506,7 @@ class SalesController extends Controller
                 $sale->delivery_status = $request->delivery_status;
                 $sale->save();
 
-                JobOrder::where('sales_number', $sale->order_number)->update([
+                app(AuditTrail::class)->updateWhere(JobOrder::where('sales_number', $sale->order_number), [
                     'delivery_status' => $request->delivery_status
                 ]);
             }
@@ -1680,6 +1692,16 @@ class SalesController extends Controller
             'is_discount'           => $isDiscount ? 1 : 0,
         ]);
         
+
+        app(AuditTrail::class)->record(
+            'payment_added',
+            'added ' . $payment->payment_type . ' payment for transaction #' . $sales->order_number,
+            [
+                'subject_type' => SalesPayment::class,
+                'subject_id' => (string) $payment->id,
+                'reference' => $sales->order_number,
+            ]
+        );
 
         $balance = SalesHeader::balance($sales->id);
         if( $balance <= 0 ){

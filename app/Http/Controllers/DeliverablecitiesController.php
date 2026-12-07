@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\AuditTrail;
+
 use App\Models\Deliverablecities;
 use App\Helpers\ListingHelper;
 use App\Models\Permission;
@@ -230,7 +232,7 @@ class DeliverablecitiesController extends Controller
 
     public function delete(Request $request)
     {
-        Deliverablecities::whereId($request->add_id)->delete();
+        app(AuditTrail::class)->deleteWhere(Deliverablecities::whereId($request->add_id));
         return back()->with('success','Successfully deleted location');
     }
 }

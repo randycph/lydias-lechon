@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\MailingList;
 
+use App\Services\AuditTrail;
+
 use App\Helpers\ListingHelper;
 use App\Models\Permission;
 use App\Jobs\SendCampaignToSubscriberJob;
@@ -240,7 +242,7 @@ class CampaignController extends Controller
     {
         $deleteIds = explode(',', request('ids'));
         if (sizeof($deleteIds) > 0 ) {
-            $delete = Campaign::whereIn('id', $deleteIds)->delete();
+            $delete = app(AuditTrail::class)->deleteWhere(Campaign::whereIn('id', $deleteIds));
             if ($delete) {
                 return back()->with('success', 'The download manager category\s has been deleted');
             }

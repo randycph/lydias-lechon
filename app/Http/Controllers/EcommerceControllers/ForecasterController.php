@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\EcommerceControllers;
 
+use App\Services\AuditTrail;
+
 use App\Models\Permission;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
@@ -176,14 +178,29 @@ class ForecasterController extends Controller
 
     public function assign_to_production_branch($joId,$request)
     {
-        ProductionOrder::create([
+        $productionOrder = ProductionOrder::create([
             'branch_id' => $request->branch_id,
             'joborder_id' => $joId,
             'delivery_date' => $request->delivery_date.' '.$request->delivery_time,
             'schedule_type' => $request->schedule_type
         ]);
 
-        SalesDetail::where('id',$request->sales_id)->update(['Joborder_id' => $joId]);
+        app(AuditTrail::class)->updateWhere(
+            SalesDetail::where('id', $request->sales_id),
+            ['Joborder_id' => $joId]
+        );
+
+        $jobOrder = JobOrder::find($joId);
+        app(AuditTrail::class)->record(
+            'order_forecast',
+            'forecast order #' . ($jobOrder->sales_number ?? $request->sales_id)
+                . ' to production branch #' . $request->branch_id,
+            [
+                'subject_type' => ProductionOrder::class,
+                'subject_id' => (string) $productionOrder->id,
+                'reference' => $jobOrder->sales_number ?? (string) $request->sales_id,
+            ]
+        );
     }
     /**
      * Display the specified resource.
@@ -256,7 +273,7 @@ class ForecasterController extends Controller
             'reason' => 'required'
         ])->validate();
         $sales_data = SalesHeader::whereId($request->order_id)->first();
-        $update = SalesHeader::whereId($request->order_id)->update([
+        $update = app(AuditTrail::class)->updateWhere(SalesHeader::whereId($request->order_id), [
             'instruction' => $sales_data->instruction.' TRANSACTION CANCELLED ('.$request->reason.')',
             'status' => 'CANCELLED'
         ]);
@@ -265,7 +282,7 @@ class ForecasterController extends Controller
             Mail::to($sales_data?->user?->email)->send(new ManualOrderCancelledByAdminMail($sales_data));
         }
 
-        $delete = SalesHeader::whereId($request->order_id)->delete();
+        $delete = app(AuditTrail::class)->deleteWhere(SalesHeader::whereId($request->order_id));
         // $data = JobOrder::where('id',$request->order_id)->update([
         //     'status' => 'Cancelled',
         // ]);
@@ -290,14 +307,17 @@ class ForecasterController extends Controller
             'qty' => 'required'
         ])->validate();
 
-        ProductionOrder::where('id',$request->order_id)->update(['qty' => $request->qty]);
+        app(AuditTrail::class)->updateWhere(
+            ProductionOrder::where('id', $request->order_id),
+            ['qty' => $request->qty]
+        );
 
         return back()->with('success', __('standard.forecaster.order_update_success'));
     }
 
     public function branch_cancel_order(Request $request)
     {
-        ProductionOrder::where('id',$request->order_id)->delete();
+        app(AuditTrail::class)->deleteWhere(ProductionOrder::where('id', $request->order_id));
 
         return back()->with('success', __('standard.forecaster.branch_cancel_order_success'));
     }
@@ -326,7 +346,10 @@ class ForecasterController extends Controller
         $production_order = ProductionOrder::find($id);
 
         if($production_order->jobOrder_details->jo_category == 'Order'){
-            SalesDetail::where('joborder_id',$production_order->joborder_id)->update(['joborder_id' => 0]);
+            app(AuditTrail::class)->updateWhere(
+                SalesDetail::where('joborder_id', $production_order->joborder_id),
+                ['joborder_id' => 0]
+            );
         }
 
         JobOrder::find($production_order->joborder_id)->update(['status' => 'Cancelled']);
@@ -341,7 +364,10 @@ class ForecasterController extends Controller
         $orders = explode("|",$request->orders);
 
         foreach($orders as $order){
-            JobOrder::whereId($order)->update(['status' => 'Cancelled' ]);
+            app(AuditTrail::class)->updateWhere(
+                JobOrder::whereId($order),
+                ['status' => 'Cancelled']
+            );
         }
 
         return back()->with('success', __('standard.forecaster.multiple_remove_order_success'));

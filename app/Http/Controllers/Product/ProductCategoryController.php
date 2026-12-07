@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Product;
 
+use App\Services\AuditTrail;
+
 use App\Models\Permission;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
@@ -168,7 +170,7 @@ class ProductCategoryController extends Controller
 
     public function restore($category){
         ProductCategory::withTrashed()->find($category)->update(['created_by' => Auth::id() ]);
-        ProductCategory::whereId($category)->restore();
+        app(AuditTrail::class)->restoreWhere(ProductCategory::whereId($category));
 
         return back()->with('success', __('standard.products.category.restore_category_success'));
     }
@@ -193,8 +195,8 @@ class ProductCategoryController extends Controller
         $categories = explode("|",$request->categories);
 
         foreach($categories as $category){
-            ProductCategory::whereId($category)->update(['created_by' => Auth::id() ]);
-            ProductCategory::whereId($category)->delete();
+            app(AuditTrail::class)->updateWhere(ProductCategory::whereId($category), ['created_by' => Auth::id() ]);
+            app(AuditTrail::class)->deleteWhere(ProductCategory::whereId($category));
         }
 
         return back()->with('success', __('standard.products.category.multiple_delete_success'));
@@ -202,7 +204,7 @@ class ProductCategoryController extends Controller
 
     public function update_status($id,$status)
     {
-        ProductCategory::where('id',$id)->update([
+        app(AuditTrail::class)->updateWhere(ProductCategory::where('id',$id), [
             'status' => $status,
             'created_by' => Auth::id()
         ]);
@@ -215,7 +217,7 @@ class ProductCategoryController extends Controller
         $categories = explode("|", $request->categories);
 
         foreach ($categories as $category) {
-            $publish = ProductCategory::where('status', '!=', $request->status)->whereId($category)->update([
+            $publish = app(AuditTrail::class)->updateWhere(ProductCategory::where('status', '!=', $request->status)->whereId($category), [
                 'status'  => $request->status,
                 'created_by' => Auth::id()
             ]);

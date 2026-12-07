@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\EcommerceControllers;
 
+use App\Services\AuditTrail;
+
 use App\Models\Permission;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
@@ -101,8 +103,8 @@ class ProductionBranchController extends Controller
         $branches = explode("|",$request->pages);
 
         foreach($branches as $branch){
-            ProductionBranch::whereId($branch)->update(['created_by' => Auth::id() ]);
-            ProductionBranch::whereId($branch)->delete();
+            app(AuditTrail::class)->updateWhere(ProductionBranch::whereId($branch), ['created_by' => Auth::id() ]);
+            app(AuditTrail::class)->deleteWhere(ProductionBranch::whereId($branch));
         }
 
         return back()->with('success','Successfully deleted Production Branch!');
@@ -111,7 +113,7 @@ class ProductionBranchController extends Controller
     public function restore($id)
     {
         ProductionBranch::withTrashed()->find($id)->update(['created_by' => Auth::id() ]);
-        ProductionBranch::whereId($id)->restore();
+        app(AuditTrail::class)->restoreWhere(ProductionBranch::whereId($id));
 
         return back()->with('success','Successfully restored Production Branch!');
     }

@@ -2,6 +2,8 @@
 
 namespace App\Console\Commands;
 
+use App\Services\AuditTrail;
+
 use App\EcommerceModel\CouponCart;
 use App\EcommerceModel\SalesHeader;
 use App\EcommerceModel\SalesPayment;
@@ -121,8 +123,10 @@ class checkForUnpaidPaymentCommand extends Command
 
                 // Mark coupon as used
                 if ($salesHeader->discount_amount > 0) {
-                    CouponCart::where('sales_header_id', $salesHeader->id)
-                        ->update(['status' => 1]);
+                    app(AuditTrail::class)->updateWhere(
+                        CouponCart::where('sales_header_id', $salesHeader->id),
+                        ['status' => 1]
+                    );
                 }
 
                 return true;

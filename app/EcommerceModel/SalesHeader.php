@@ -2,6 +2,8 @@
 
 namespace App\EcommerceModel;
 
+use App\Services\AuditTrail;
+
 use App\Models\ActivityLog;
 use App\Models\ProductDeliveryAddress;
 use App\Models\User;
@@ -218,7 +220,7 @@ class SalesHeader extends Model
 
         if ($paid > 0) {
             if ($this->delivery_status == 'Waiting for Payment' || $this->delivery_status == '' || is_null($this->delivery_status)) {
-                SalesHeader::whereId($this->id)->update(['delivery_status' => 'Processing Stock']);
+                app(AuditTrail::class)->updateWhere(SalesHeader::whereId($this->id), ['delivery_status' => 'Processing Stock']);
             }
         }
 
@@ -375,12 +377,12 @@ class SalesHeader extends Model
         
         if ($paid > 0) {
             if ($this->delivery_status == 'Waiting for Payment' || $this->delivery_status == '' || is_null($this->delivery_status)) {
-                SalesHeader::whereId($this->id)->update(['delivery_status' => 'Processing Stock']);
+                app(AuditTrail::class)->updateWhere(SalesHeader::whereId($this->id), ['delivery_status' => 'Processing Stock']);
             }
         }
 
         if ($paid >= $this->net_amount) {
-            SalesHeader::whereId($this->id)->update(['payment_status' => 'PAID']);
+            app(AuditTrail::class)->updateWhere(SalesHeader::whereId($this->id), ['payment_status' => 'PAID']);
 
             return 'PAID';
         } else {

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\EcommerceControllers;
 
+use App\Services\AuditTrail;
+
 use App\Models\Permission;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
@@ -163,8 +165,8 @@ class BranchController extends Controller
         $branches = explode("|",$request->pages);
 
         foreach($branches as $branch){
-            Branch::whereId($branch)->update(['user_id' => Auth::id() ]);
-            Branch::whereId($branch)->delete();
+            app(AuditTrail::class)->updateWhere(Branch::whereId($branch), ['user_id' => Auth::id() ]);
+            app(AuditTrail::class)->deleteWhere(Branch::whereId($branch));
         }
 
         return back()->with('success','Successfully deleted branch!');
@@ -173,7 +175,7 @@ class BranchController extends Controller
     public function restore($id)
     {
         Branch::withTrashed()->find($id)->update(['user_id' => Auth::id() ]);
-        Branch::whereId($id)->restore();
+        app(AuditTrail::class)->restoreWhere(Branch::whereId($id));
 
         return back()->with('success','Successfully restored branch!');
     }
