@@ -20,7 +20,7 @@ use App\Mail\UpdatePasswordMail;
 use App\Models\UserBranch;
 use App\Models\Role;
 use App\Models\User;
-use App\Models\Logs;
+use App\Models\AuditEvent;
 use Illuminate\Foundation\Auth\SendsPasswordResetEmails;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -295,10 +295,7 @@ class UserController extends Controller
 
     public function show($id, $param = null)
     {
-        $user = User::where('id',$id)->first();
-        $logs = Logs::where('created_by',$id)->orderBy('id','desc')->paginate(10);
-
-        return view('admin.users.profile',compact('user','logs','param'));
+        return $this->apply_filter(['id' => $id]);
     }
 
     public function filter(Request $request)
@@ -310,13 +307,15 @@ class UserController extends Controller
 
     public function apply_filter($param = null)
     {
-        $user = User::where('id',$param['id'])->first();
+        abort_unless(auth()->user()->has_access_to_audit_logs_module(), 403);
 
-        if(isset($param['order'])){
-            $logs = Logs::where('created_by',$param['id'])->orderBy($param['sort'],$param['order'])->paginate($param['pageLimit']);
-        } else {
-            $logs = Logs::where('created_by',$param['id'])->paginate($param['pageLimit']);
-        }
+        $user = User::findOrFail($param['id']);
+        $order = ($param['order'] ?? '') === 'asc' ? 'asc' : 'desc';
+        $pageLimit = min(100, max(10, (int) ($param['pageLimit'] ?? 10)));
+        $logs = AuditEvent::where(function ($query) use ($user) {
+            $query->where('actor_id', $user->id)
+                ->orWhere('session_owner_id', $user->id);
+        })->orderBy('occurred_at', $order)->paginate($pageLimit);
 
         return view('admin.users.profile',compact('user','logs','param'));
     }

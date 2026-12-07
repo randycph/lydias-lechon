@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\EcommerceModel\JobOrder;
 use App\EcommerceModel\SalesPayment;
+use App\Http\Controllers\Settings\CustomerController;
 use App\Http\Middleware\AuditRequest;
 use App\Listeners\LinkAuditSession;
 use App\Models\AuditEvent;
@@ -36,6 +38,49 @@ class AuditTrailTest extends TestCase
             $table->timestamps();
             $table->softDeletes();
         });
+    }
+
+    public function test_customer_bulk_deactivation_changes_each_customer_and_records_actor(): void
+    {
+        Schema::create('users', function ($table) {
+            $table->increments('id');
+            $table->string('name');
+            $table->string('email')->nullable();
+            $table->string('user_type')->nullable();
+            $table->integer('role_id')->nullable();
+            $table->boolean('is_active')->default(true);
+            $table->unsignedInteger('user_id')->nullable();
+            $table->softDeletes();
+            $table->timestamps();
+        });
+        \DB::table('users')->insert([
+            ['id' => 1, 'name' => 'Admin', 'user_type' => 'cms', 'role_id' => 1, 'is_active' => 1],
+            ['id' => 2, 'name' => 'First Customer', 'user_type' => 'customer', 'role_id' => 6, 'is_active' => 1],
+            ['id' => 3, 'name' => 'Second Customer', 'user_type' => 'customer', 'role_id' => 6, 'is_active' => 1],
+        ]);
+        Auth::setUser(User::findOrFail(1));
+        $controller = (new \ReflectionClass(CustomerController::class))->newInstanceWithoutConstructor();
+        $request = Request::create('/customers/deactivate/bulk', 'POST', [
+            'users' => '2|3',
+            'status' => 0,
+        ]);
+
+        $controller->bulkDeactivate($request);
+
+        $this->assertSame(0, (int) User::findOrFail(2)->is_active);
+        $this->assertSame(0, (int) User::findOrFail(3)->is_active);
+        $events = AuditEvent::where('event_type', 'model_updated')->orderBy('id')->get();
+        $this->assertCount(2, $events);
+        $this->assertSame(1, (int) $events[0]->actor_id);
+        $this->assertStringContainsString('deactivated customer First Customer', $events[0]->description);
+        $this->assertSame(1, (int) json_decode($events[0]->old_values, true)['is_active']);
+        $this->assertSame(0, (int) json_decode($events[0]->new_values, true)['is_active']);
+
+        User::findOrFail(2)->update(['role_id' => 7]);
+        $roleEvent = AuditEvent::where('event_type', 'model_updated')->orderByDesc('id')->firstOrFail();
+        $this->assertStringContainsString('changed the role for customer First Customer', $roleEvent->description);
+        $this->assertSame(6, (int) json_decode($roleEvent->old_values, true)['role_id']);
+        $this->assertSame(7, (int) json_decode($roleEvent->new_values, true)['role_id']);
     }
 
     public function test_model_and_bulk_changes_record_before_after_and_redact_secrets(): void
@@ -78,6 +123,26 @@ class AuditTrailTest extends TestCase
         $this->assertSame(['2'], json_decode($relations[1]->new_values, true)['related_ids']);
         $this->assertNotNull(AuditEvent::where('event_type', 'model_restored')->first());
         $this->assertNotNull(AuditTestItem::find($item->id));
+    }
+
+    public function test_job_order_event_identifies_the_job_and_transaction(): void
+    {
+        Schema::create('job_orders', function ($table) {
+            $table->increments('id');
+            $table->string('jo_number');
+            $table->string('sales_number');
+            $table->softDeletes();
+            $table->timestamps();
+        });
+
+        JobOrder::create([
+            'jo_number' => 'JO123',
+            'sales_number' => '0048849',
+        ]);
+
+        $event = AuditEvent::where('event_type', 'model_created')->firstOrFail();
+        $this->assertSame('0048849', $event->reference);
+        $this->assertSame('created job order #JO123 for transaction #0048849', $event->description);
     }
 
     public function test_payment_status_uses_order_reference_and_redacts_card_number(): void

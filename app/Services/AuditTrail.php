@@ -2,9 +2,11 @@
 
 namespace App\Services;
 
+use App\EcommerceModel\JobOrder;
 use App\EcommerceModel\SalesPayment;
 use App\Models\ActivityLog;
 use App\Models\AuditEvent;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
@@ -340,6 +342,32 @@ class AuditTrail
 
     private function describeChange(string $event, Model $model, $reference, array $new): string
     {
+        if ($model instanceof JobOrder) {
+            $jobNumber = $model->getAttribute('jo_number') ?: $model->getKey();
+            $description = $event . ' job order #' . $jobNumber;
+            if ($model->getAttribute('sales_number')) {
+                $description .= ' for transaction #' . $model->getAttribute('sales_number');
+            }
+
+            return $description;
+        }
+
+        if ($model instanceof User) {
+            $subject = $model->getAttribute('user_type') === 'customer' ? 'customer' : 'user';
+            $name = $model->getAttribute('name') ?: '#' . $reference;
+
+            if ($event === 'updated' && array_key_exists('is_active', $new)) {
+                $action = $new['is_active'] ? 'activated' : 'deactivated';
+                return $action . ' ' . $subject . ' ' . $name . ' (#' . $reference . ')';
+            }
+
+            if ($event === 'updated' && array_key_exists('role_id', $new)) {
+                return 'changed the role for ' . $subject . ' ' . $name . ' (#' . $reference . ')';
+            }
+
+            return $event . ' ' . $subject . ' ' . $name . ' (#' . $reference . ')';
+        }
+
         if ($model instanceof SalesPayment && array_key_exists('status', $new)) {
             $paymentType = $model->getAttribute('payment_type') ?: 'payment';
             return $event . ' ' . $paymentType . ' payment for transaction #' . $reference

@@ -161,7 +161,9 @@
                                                     @endif
                                                 @endif
 
-                                                <a class="nav-link" target="_blank" href="{{ route('users.show', $user->id) }}" title="View User"><i data-feather="eye"></i></a>
+                                                @if (auth()->user()->has_access_to_audit_logs_module())
+                                                    <a class="nav-link" target="_blank" href="{{ route('settings.audit', ['user_id' => $user->id]) }}" title="View audit trail"><i data-feather="eye"></i></a>
+                                                @endif
 
 
                                                 @if($user->is_active == 1)

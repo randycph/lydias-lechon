@@ -239,9 +239,8 @@
                             <div class="list-group">
                                 @forelse($logs as $log)
                                     <p class="list-group-item list-group-item-action">
-                                        <a href="{{route('settings.audit')}}?search={{$log->id}}" target="_blank">
-                                            <span class="badge badge-dark">{{ ucwords($log->firstname) }} {{ ucwords($log->lastname) }}</span>
-                                        </a> {{ $log->dashboard_activity }} at {{ Setting::date_for_listing($log->activity_date) }}
+                                        <span class="badge badge-dark">{{ $log->actor_name }}</span>
+                                        {{ $log->description }} at {{ $log->occurred_at }}
                                     </p>
                                 @empty
                                     No activities found!
@@ -250,7 +249,9 @@
                         </div>
                         <div class="card-footer">
                             <div class="d-flex justify-content-end">
-                                <span class="tx-12"><a href="{{ route('users.show', Auth::user()->id) }}">Show all activities <i class="fa fa-arrow-right"></i></a></span>
+                                @if (auth()->user()->has_access_to_audit_logs_module())
+                                    <span class="tx-12"><a href="{{ route('settings.audit', ['user_id' => Auth::id()]) }}">Show all activities <i class="fa fa-arrow-right"></i></a></span>
+                                @endif
                             </div>
                         </div>
                     </div>

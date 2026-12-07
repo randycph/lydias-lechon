@@ -682,6 +682,16 @@ class JoborderController extends Controller
             }
         }
 
+        app(AuditTrail::class)->record(
+            'job_order_created',
+            'created a job order for transaction #' . $salesHeader->order_number,
+            [
+                'subject_type' => SalesHeader::class,
+                'subject_id' => (string) $salesHeader->id,
+                'reference' => $salesHeader->order_number,
+            ]
+        );
+
         //$sms = new Sms();
         //$sms->send_sms($salesHeader->customer_contact_number, 'new_order', $salesHeader);
         if(auth()->user()->role_id == 3)

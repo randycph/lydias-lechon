@@ -3,6 +3,7 @@
 namespace App\Imports;
 
 use App\EcommerceModel\GiftCertificate;
+use App\Services\AuditTrail;
 use App\EcommerceModel\SalesDetail;
 use App\EcommerceModel\SalesHeader;
 use App\EcommerceModel\SalesPayment;
@@ -56,6 +57,7 @@ class JobOrdersImport implements ToCollection, WithHeadingRow
                         'user_type'         => 'customer',
                         'role_id'           => 6,
                     ]);
+                    $id = $customer->id;
                 } else {
                     $id = $check_if_exist->id;
                 }
@@ -234,6 +236,16 @@ class JobOrdersImport implements ToCollection, WithHeadingRow
                 'file_url' => '',
                 'order_number' => $salesHeader->order_number
             ]);
+
+            app(AuditTrail::class)->record(
+                'job_order_imported',
+                'imported a job order for transaction #' . $salesHeader->order_number,
+                [
+                    'subject_type' => SalesHeader::class,
+                    'subject_id' => (string) $salesHeader->id,
+                    'reference' => $salesHeader->order_number,
+                ]
+            );
         }
 
         if(auth()->user()->role_id == 3) {

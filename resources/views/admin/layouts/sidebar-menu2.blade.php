@@ -69,8 +69,6 @@
             auth()->user()->has_access_to_route('admin.report.top_agents') ||
             auth()->user()->has_access_to_route('admin.report.guest_orders') ||
             auth()->user()->has_access_to_route('admin.report.delivery_per_production_location') ||
-            auth()->user()->has_access_to_route('admin.report.audit_trail_per_user') ||
-            auth()->user()->has_access_to_route('admin.report.audit_trail_per_sales') ||
             auth()->user()->has_access_to_route('admin.report.forecast_report_per_product_type') ||
             auth()->user()->has_access_to_route('admin.report.pickup_orders_per_branch') ||
             auth()->user()->has_access_to_route('admin.report.commissary_production') ||
@@ -127,15 +125,6 @@
                     @if (auth()->user()->has_access_to_route('admin.report.delivery_per_production_location'))
                     <li><a style="color: white;" target="_blank" href="{{route('admin.report.delivery_per_production_location')}}">Delivery per Production Location</a></i></li>
                     @endif
-                    @if (auth()->user()->has_access_to_route('admin.report.audit_trail_per_user'))
-                    <li><a style="color: white;" target="_blank" href="{{route('admin.report.audit_trail_per_user')}}">Audit Trail (User)</a></li>
-                    @endif
-                    @if (auth()->user()->has_access_to_route('admin.report.audit_trail_per_sales'))
-                    <li><a style="color: white;" target="_blank" href="{{route('admin.report.audit_trail_per_sales')}}">Audit Trail (Sales)</a></li>
-                    @endif
-                    @if (auth()->user()->has_access_to_route('admin.report.audit_trail_per_module'))
-                    <li><a style="color: white;" target="_blank" href="{{route('admin.report.audit_trail_per_module')}}">Audit Trail (Module)</a></li>
-                    @endif
                     @if (auth()->user()->has_access_to_route('admin.report.forecast_report_per_product_type'))
                     <li><a style="color: white;" target="_blank" href="{{route('admin.report.forecast_report_per_product_type')}}">Forecast Report per Product Type</a></li>
                     @endif
@@ -159,6 +148,14 @@
         @endif
  
         
+        @if (auth()->user()->has_access_to_audit_logs_module())
+            <li class="nav-item @if (request()->routeIs('settings.audit')) active @endif">
+                <a href="{{ route('settings.audit') }}" class="nav-link">
+                    <i data-feather="activity"></i> <span>Audit Trail</span>
+                </a>
+            </li>
+        @endif
+
         @if (auth()->user()->has_access_to_pages_module())
            <li class="nav-label mg-t-25">CMS</li>
             <li class="nav-item with-sub @if (request()->routeIs('pages*')) active show @endif">
