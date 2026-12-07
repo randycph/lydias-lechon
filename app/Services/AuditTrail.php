@@ -80,6 +80,20 @@ class AuditTrail
         ]);
     }
 
+    public function recordPaymentSignal(SalesPayment $payment, string $signal): void
+    {
+        $reference = $this->referenceFor($payment);
+        $this->record('payment_signal',
+            'received Maya ' . $signal . ' signal for payment #' . $payment->id
+                . ' on transaction #' . $reference,
+            [
+                'subject_type' => SalesPayment::class,
+                'subject_id' => (string) $payment->id,
+                'reference' => (string) $reference,
+            ]
+        );
+    }
+
     public function updateWhere(Builder $query, array $values): int
     {
         return $this->changeWhere($query, 'update', $values);
@@ -333,7 +347,7 @@ class AuditTrail
         ];
 
         if ($route && in_array($route->getName(), $webhookRoutes, true)) {
-            return 'Payment gateway';
+            return 'Payment callback (unverified)';
         }
 
         if ($request->is('api/*')) {

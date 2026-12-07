@@ -5,6 +5,7 @@ This checklist follows the active admin sidebar in `resources/views/admin/layout
 ## Reviewed in code
 
 - Dashboard: page visit and recent-activity panel; the panel now reads the separate audit trail.
+- Reports: report page requests are recorded. The shared report layout records clicks on DataTables Copy, CSV, Excel, PDF and Print buttons. These are browser-reported clicks, not evidence that a file was produced, downloaded, printed or delivered; failed audit requests and other custom report buttons remain outside this check.
 - Customers: list, search, create, edit, single and bulk activation, and profile activity. The bulk-status action's debug stop was removed. MySQL tests cover bulk deactivation, actor attribution, and old and new status.
 - Job Orders: list, create, edit, product removal, Pantaga/Display create and edit, deletion, payment entry, and import. Model and instrumented bulk changes record field changes; creating and importing an order also produces a named event. Import now assigns the newly created customer's ID to the order.
 - Forecaster: list, assignment, production quantity changes, cancellation, and removal. Assignment has an explicit event and selected bulk changes use the audit service. Browser testing remains.
@@ -14,7 +15,7 @@ This checklist follows the active admin sidebar in `resources/views/admin/layout
 - Pages, Banners and News: create, edit, publish, delete and restore paths use model or audited bulk events. File paths are captured when reflected in a model; individual media operations outside the file manager still need direct verification.
 - Files: the file manager's upload, delete, rename, move, folder, crop and resize completion events now create audit entries. The vendor emits these events after invoking its storage operations; they are recorded as reports from the file manager, not independent proof of the resulting file contents.
 - Branches: create, edit, delete and restore were traced. Replacement of branch contact numbers now records the old and new list in the same database transaction.
-- Sales Transactions and Payments: create/edit, status, confirm, cancellation, deletion, restore, payment creation and approval paths were traced. Confirmation and payment disapproval now have named events in addition to record changes. Payment gateway and external delivery behavior have not been verified end to end.
+- Sales Transactions and Payments: create/edit, status, confirm, cancellation, deletion, restore, payment creation and approval paths were traced. Confirmation and payment disapproval now have named events in addition to record changes. Maya failure and cancellation return signals are recorded separately from payment status, and webhook actors are identified as unverified callbacks. Payment gateway and external delivery behavior have not been verified end to end.
 - Settings and Account Management: website and account settings, roles, permissions, and access-right writes use model or audited bulk events. Password fields are redacted. Full UI and permission-path testing remains.
 - Mailing List: subscriber, group, membership, campaign and history writes were traced. A named event records each delivery submitted by an admin; the worker's model event records a later sent-flag change. Submission and the flag do not prove recipient delivery.
 - Products and Categories: create, edit, status, delete and restore writes were traced. Product tags removed through a bulk permanent delete now retain their old values. Media storage still needs a live check.
@@ -22,7 +23,7 @@ This checklist follows the active admin sidebar in `resources/views/admin/layout
 
 ## Remaining admin page-level review
 
-- Reports and the remaining page-specific validation, file storage and permission paths in the modules above.
+- Remaining report-specific controls and the page-specific validation, file storage and permission paths in the modules above.
 - Remaining page-specific operations and external integration outcomes in Sales Transactions and Payments. The Pending Deletion action uses a soft delete, captured by model events; the legacy log calls it permanent, which does not describe the actual operation.
 - Role-specific sidebar variations, imports, exports, file-manager integration, AJAX actions and page-specific validation or failure paths.
 

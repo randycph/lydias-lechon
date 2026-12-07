@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\EcommerceModel\JobOrder;
 use App\EcommerceModel\SalesPayment;
 use App\Http\Controllers\EcommerceControllers\BranchController;
+use App\Http\Controllers\EcommerceControllers\PaymayaController;
+use App\Http\Controllers\Settings\AuditReportActionController;
 use App\Http\Controllers\Settings\CustomerController;
 use App\Http\Middleware\AuditRequest;
 use App\Listeners\LinkAuditSession;
@@ -20,14 +22,29 @@ use Illuminate\Session\ArraySessionHandler;
 use Illuminate\Session\Store;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
-use Tests\TestCase;
+use Illuminate\Foundation\Testing\TestCase;
+use Tests\CreatesApplication;
 
 class AuditTrailTest extends TestCase
 {
+    use CreatesApplication;
+
     protected function setUp(): void
     {
+        $configuredDatabase = getenv('DB_DATABASE');
+        if (!$configuredDatabase || ($configuredDatabase !== ':memory:' && !str_starts_with($configuredDatabase, 'audit_check_'))) {
+            $this->markTestSkipped('Audit tests require an explicit isolated audit_check_ database or in-memory SQLite.');
+        }
+
         parent::setUp();
 
+        $database = \DB::connection()->getDatabaseName();
+        if ($database !== ':memory:' && !str_starts_with($database, 'audit_check_')) {
+            $this->markTestSkipped('The active connection is not an isolated audit database.');
+        }
+
+        Schema::dropIfExists('ecommerce_sales_payments');
+        Schema::dropIfExists('ecommerce_sales_headers');
         Schema::dropIfExists('audit_events');
         Schema::dropIfExists('audit_test_items');
         $migration = require database_path('migrations/2026_12_07_000000_create_audit_events_table.php');
@@ -224,6 +241,65 @@ class AuditTrailTest extends TestCase
         $this->assertSame('previously deleted', json_decode($events[1]->old_values, true)['name']);
     }
 
+    public function test_anonymous_payment_webhook_is_not_attributed_to_a_verified_gateway(): void
+    {
+        $session = new Store('audit_test', new ArraySessionHandler(120));
+        $session->start();
+        $request = Request::create('/paymaya-failure_wh', 'POST');
+        $request->setLaravelSession($session);
+        $route = new Route('POST', '/paymaya-failure_wh', []);
+        $route->name('paymaya-failure_wh');
+        $route->bind($request);
+        $request->setRouteResolver(function () use ($route) {
+            return $route;
+        });
+        $this->app->instance('request', $request);
+
+        app(AuditTrail::class)->record('payment_signal', 'received payment callback');
+
+        $event = AuditEvent::where('event_type', 'payment_signal')->firstOrFail();
+        $this->assertSame('Payment callback (unverified)', $event->actor_name);
+        $this->assertNull($event->actor_id);
+    }
+
+    public function test_maya_failure_webhook_records_signal_and_status_change(): void
+    {
+        Schema::create('ecommerce_sales_headers', function ($table) {
+            $table->increments('id');
+            $table->string('order_number');
+            $table->softDeletes();
+        });
+        Schema::create('ecommerce_sales_payments', function ($table) {
+            $table->increments('id');
+            $table->unsignedInteger('sales_header_id');
+            $table->string('payment_type');
+            $table->string('status');
+            $table->string('receipt_number');
+            $table->softDeletes();
+            $table->timestamps();
+        });
+        \DB::table('ecommerce_sales_headers')->insert(['id' => 1, 'order_number' => '0048849']);
+        $payment = SalesPayment::create([
+            'sales_header_id' => 1,
+            'payment_type' => 'Paymaya',
+            'status' => 'PENDING',
+            'receipt_number' => 'checkout-123',
+        ]);
+
+        $response = (new PaymayaController())->failure_wh(Request::create('/paymaya-failure_wh', 'POST', [
+            'id' => 'checkout-123',
+        ]));
+
+        $signal = AuditEvent::where('event_type', 'payment_signal')->firstOrFail();
+        $change = AuditEvent::where('event_type', 'model_updated')->firstOrFail();
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame('CANCELLED', $payment->fresh()->status);
+        $this->assertSame('PENDING', json_decode($change->old_values, true)['status']);
+        $this->assertSame('CANCELLED', json_decode($change->new_values, true)['status']);
+        $this->assertStringContainsString('failure webhook', $signal->description);
+        $this->assertSame('0048849', $signal->reference);
+    }
+
     public function test_payment_status_uses_order_reference_and_redacts_card_number(): void
     {
         Schema::create('ecommerce_sales_headers', function ($table) {
@@ -278,6 +354,42 @@ class AuditTrailTest extends TestCase
         \DB::rollBack();
         $this->assertSame(3, AuditEvent::count());
         $this->assertFalse(\DB::table('audit_test_items')->where('name', 'rolled back')->exists());
+    }
+
+    public function test_report_action_records_click_not_completed_export(): void
+    {
+        $admin = new User(['name' => 'Admin', 'email' => 'admin@example.com']);
+        $admin->id = 99;
+        Auth::setUser($admin);
+        $request = Request::create('/admin/audit/report-action', 'POST', [
+            'action' => 'excel',
+            'report' => 'admin.report.sales',
+        ]);
+
+        $response = (new AuditReportActionController())->store($request);
+
+        $event = AuditEvent::where('event_type', 'report_action_clicked')->firstOrFail();
+        $this->assertSame(204, $response->getStatusCode());
+        $this->assertSame(99, (int) $event->actor_id);
+        $this->assertSame('admin.report.sales', $event->reference);
+        $this->assertSame('clicked EXCEL on report admin.report.sales', $event->description);
+    }
+
+    public function test_report_action_rejects_unsupported_actions(): void
+    {
+        $request = Request::create('/admin/audit/report-action', 'POST', [
+            'action' => 'execute',
+            'report' => 'admin.report.sales',
+        ]);
+
+        try {
+            (new AuditReportActionController())->store($request);
+            $this->fail('An unsupported action must fail validation.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            $this->assertArrayHasKey('action', $exception->errors());
+        }
+
+        $this->assertSame(0, AuditEvent::where('event_type', 'report_action_clicked')->count());
     }
 
     public function test_failed_request_is_recorded_and_exception_is_rethrown(): void

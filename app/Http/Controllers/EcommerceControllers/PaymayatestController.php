@@ -181,6 +181,10 @@ class PaymayatestController extends Controller
         // $delete = SalesPayment::whereId($_GET['id'])->delete();
      
         $order = SalesPayment::whereId($_GET['id'])->withTrashed()->first();
+        if ($order) {
+            app(AuditTrail::class)->recordPaymentSignal($order, 'failure return');
+        }
+
         if(Auth::guest())
             return redirect()->route('confirmation',['id' => $order->sales->HashOrderNumber, 'order_cancelled' => 'cancelled', 'order_no' => $order->sales->order_number]);
         else
@@ -205,6 +209,10 @@ class PaymayatestController extends Controller
         // $delete = SalesPayment::whereId($_GET['id'])->delete();
         
         $order = SalesPayment::whereId($_GET['id'])->withTrashed()->first();
+        if ($order) {
+            app(AuditTrail::class)->recordPaymentSignal($order, 'cancellation return');
+        }
+
         if(Auth::guest())
             return redirect()->route('confirmation',['id' => $order->sales->HashOrderNumber, 'order_cancelled' => 'cancelled', 'order_no' => $order->sales->order_number]);
         else
@@ -254,7 +262,11 @@ class PaymayatestController extends Controller
             'status' => 'CANCELLED'
         ]);
         // $update = SalesPayment::where('receipt_number',$request->id)->delete();
-        
+
+        foreach (SalesPayment::where('receipt_number', $request->id)->get() as $payment) {
+            app(AuditTrail::class)->recordPaymentSignal($payment, 'failure webhook');
+        }
+
         return response('Ok', 200);  
     }
 

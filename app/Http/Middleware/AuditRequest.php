@@ -57,7 +57,7 @@ class AuditRequest
             && !$request->ajax();
         $isAction = !$isPage && !$request->isMethod('HEAD');
 
-        if ($isPage || $isAction) {
+        if (($isPage || $isAction) && !$request->routeIs('audit.report.action')) {
             $route = $request->route();
             $action = $route ? $route->getActionName() : 'unknown action';
             $description = $isPage

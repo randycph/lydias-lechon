@@ -352,6 +352,7 @@ Route::group(['middleware' => ['authenticated', 'cmsUserOnly']], function () {
     Route::get('/admin', function () { return redirect(route('dashboard')); })->name('admin');
     Route::get('/admin/dashboard', 'DashboardController@index')->name('dashboard');
     Route::get('/admin/ecommerce-dashboard', 'DashboardController@ecommerce')->name('ecom-dashboard');
+    Route::post('/admin/audit/report-action', 'Settings\AuditReportActionController@store')->name('audit.report.action');
 
     // Users
     Route::resource('/admin/users', 'Settings\UserController');
