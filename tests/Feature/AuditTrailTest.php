@@ -6,11 +6,13 @@ use App\EcommerceModel\JobOrder;
 use App\EcommerceModel\SalesPayment;
 use App\Http\Controllers\EcommerceControllers\BranchController;
 use App\Http\Controllers\EcommerceControllers\PaymayaController;
+use App\Http\Controllers\Settings\AuditInteractionController;
 use App\Http\Controllers\Settings\AuditReportActionController;
 use App\Http\Controllers\Settings\CustomerController;
 use App\Http\Middleware\AuditRequest;
 use App\Listeners\LinkAuditSession;
 use App\Models\AuditEvent;
+use App\Models\Rolepermission;
 use App\Models\User;
 use App\Services\AuditTrail;
 use Illuminate\Auth\Events\Login;
@@ -356,6 +358,52 @@ class AuditTrailTest extends TestCase
         $this->assertFalse(\DB::table('audit_test_items')->where('name', 'rolled back')->exists());
     }
 
+    public function test_admin_interaction_does_not_claim_success_or_log_sensitive_labels(): void
+    {
+        $admin = new User(['name' => 'Admin', 'email' => 'admin@example.com']);
+        $admin->id = 99;
+        Auth::setUser($admin);
+        $request = Request::create('/admin/audit/interaction', 'POST', [
+            'action' => 'click',
+            'page' => 'sales-transaction.index',
+            'label' => 'password=do-not-record',
+        ]);
+
+        $response = (new AuditInteractionController())->store($request);
+
+        $event = AuditEvent::where('event_type', 'admin_interaction')->firstOrFail();
+        $this->assertSame(204, $response->getStatusCode());
+        $this->assertSame(99, (int) $event->actor_id);
+        $this->assertSame('clicked sensitive control on sales-transaction.index', $event->description);
+        $this->assertStringNotContainsString('do-not-record', $event->description);
+    }
+
+    public function test_role_permission_changes_have_meaningful_descriptions_and_values(): void
+    {
+        Schema::create('role_permission', function ($table) {
+            $table->increments('id');
+            $table->integer('role_id');
+            $table->integer('permission_id');
+            $table->integer('user_id');
+            $table->boolean('isAllowed');
+            $table->timestamps();
+        });
+        $permission = Rolepermission::create([
+            'role_id' => 3,
+            'permission_id' => 8,
+            'user_id' => 1,
+            'isAllowed' => 1,
+        ]);
+        $permission->update(['isAllowed' => 0]);
+
+        $created = AuditEvent::where('event_type', 'model_created')->firstOrFail();
+        $updated = AuditEvent::where('event_type', 'model_updated')->firstOrFail();
+        $this->assertSame('granted permission #8 for role #3', $created->description);
+        $this->assertSame('revoked permission #8 for role #3', $updated->description);
+        $this->assertSame(1, (int) json_decode($updated->old_values, true)['isAllowed']);
+        $this->assertSame(0, (int) json_decode($updated->new_values, true)['isAllowed']);
+    }
+
     public function test_report_action_records_click_not_completed_export(): void
     {
         $admin = new User(['name' => 'Admin', 'email' => 'admin@example.com']);
@@ -412,6 +460,32 @@ class AuditTrailTest extends TestCase
         $event = AuditEvent::where('event_type', 'request_exception')->firstOrFail();
         $this->assertSame(500, (int) $event->response_status);
         $this->assertStringNotContainsString('internal detail', $event->description);
+    }
+
+    public function test_report_visit_records_only_safe_date_filters(): void
+    {
+        $request = Request::create('/admin/report/sales?startdate=2026-12-01&enddate=2026-12-07&token=secret', 'GET');
+        $session = new Store('audit_test', new ArraySessionHandler(120));
+        $session->start();
+        $request->setLaravelSession($session);
+        $route = new Route('GET', '/admin/report/sales', []);
+        $route->name('admin.report.sales');
+        $route->bind($request);
+        $request->setRouteResolver(function () use ($route) {
+            return $route;
+        });
+        $this->app->instance('request', $request);
+
+        (new AuditRequest())->handle($request, function () {
+            return response('ok');
+        });
+
+        $event = AuditEvent::where('event_type', 'page_visit')->firstOrFail();
+        $values = json_decode($event->new_values, true);
+        $this->assertSame('2026-12-01', $values['report_date_filters']['startdate']);
+        $this->assertSame('2026-12-07', $values['report_date_filters']['enddate']);
+        $this->assertStringNotContainsString('secret', $event->new_values);
+        $this->assertStringNotContainsString('secret', $event->url);
     }
 
     public function test_password_reset_tokens_are_not_logged_in_urls(): void

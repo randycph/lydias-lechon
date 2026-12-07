@@ -3,9 +3,11 @@
 namespace App\Services;
 
 use App\EcommerceModel\JobOrder;
+use App\EcommerceModel\SalesHeader;
 use App\EcommerceModel\SalesPayment;
 use App\Models\ActivityLog;
 use App\Models\AuditEvent;
+use App\Models\Rolepermission;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -380,6 +382,16 @@ class AuditTrail
             }
 
             return $description;
+        }
+
+        if ($model instanceof Rolepermission && array_key_exists('isAllowed', $new)) {
+            $action = $new['isAllowed'] ? 'granted' : 'revoked';
+            return $action . ' permission #' . $model->getAttribute('permission_id')
+                . ' for role #' . $model->getAttribute('role_id');
+        }
+
+        if ($model instanceof SalesHeader && $event === 'updated' && array_key_exists('status', $new)) {
+            return 'changed transaction #' . $reference . ' status to ' . $new['status'];
         }
 
         if ($model instanceof User) {

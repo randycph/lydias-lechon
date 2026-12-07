@@ -85,6 +85,15 @@ class GiftCertificateController extends Controller
             }
         }
         fclose($file);
+
+        app(AuditTrail::class)->record('gift_certificate_imported',
+            'imported ' . max(0, $x - 1) . ' gift certificates',
+            [
+                'subject_type' => GiftCertificate::class,
+                'new_values' => json_encode(['imported_count' => max(0, $x - 1)]),
+            ]
+        );
+
         return back()->with('success', 'Successfully added new codes');
     }
 
@@ -143,6 +152,14 @@ class GiftCertificateController extends Controller
             }
             fclose($file);
         };
+        app(AuditTrail::class)->record('gift_certificate_export_requested',
+            'requested a gift certificate CSV export',
+            [
+                'subject_type' => GiftCertificate::class,
+                'new_values' => json_encode(['record_count' => $gc->count()]),
+            ]
+        );
+
         return Response::stream($callback, 200, $headers);
     }
 

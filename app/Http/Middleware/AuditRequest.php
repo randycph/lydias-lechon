@@ -57,19 +57,40 @@ class AuditRequest
             && !$request->ajax();
         $isAction = !$isPage && !$request->isMethod('HEAD');
 
-        if (($isPage || $isAction) && !$request->routeIs('audit.report.action')) {
+        if (($isPage || $isAction) && !$request->routeIs('audit.report.action', 'audit.interaction')) {
             $route = $request->route();
             $action = $route ? $route->getActionName() : 'unknown action';
             $description = $isPage
                 ? 'visited ' . app(AuditTrail::class)->safeUrl($request)
                 : 'requested ' . $action;
 
-            app(AuditTrail::class)->record($isPage ? 'page_visit' : 'request', $description, [
-                'response_status' => $response->getStatusCode(),
-            ]);
+            $data = ['response_status' => $response->getStatusCode()];
+            $filters = $isPage ? $this->reportDateFilters($request) : [];
+            if ($filters) {
+                $data['new_values'] = json_encode(['report_date_filters' => $filters]);
+            }
+
+            app(AuditTrail::class)->record($isPage ? 'page_visit' : 'request', $description, $data);
         }
 
         return $response;
+    }
+
+    private function reportDateFilters(Request $request): array
+    {
+        if (!$request->routeIs('admin.report.*', 'report.coupon.list')) {
+            return [];
+        }
+
+        $filters = [];
+        foreach (['startdate', 'enddate', 'start_date', 'end_date', 'date_from', 'date_to'] as $key) {
+            $value = $request->query($key);
+            if (is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) {
+                $filters[$key] = $value;
+            }
+        }
+
+        return $filters;
     }
 
     private function cartSnapshot(Request $request): array

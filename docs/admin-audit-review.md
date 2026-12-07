@@ -2,6 +2,8 @@
 
 This checklist follows the active admin sidebar in `resources/views/admin/layouts/sidebar-menu2.blade.php`. It records code review coverage, not authenticated browser or production testing.
 
+The shared admin layout records browser-reported control clicks and form submissions without form values. These entries record attempts, not successful outcomes; delivery can be lost if the browser cannot send the audit request. Server request entries and model or explicit action entries remain separate. Report visits record a limited set of date filters; other query parameters are not copied into audit entries.
+
 ## Reviewed in code
 
 - Dashboard: page visit and recent-activity panel; the panel now reads the separate audit trail.
@@ -16,10 +18,10 @@ This checklist follows the active admin sidebar in `resources/views/admin/layout
 - Files: the file manager's upload, delete, rename, move, folder, crop and resize completion events now create audit entries. The vendor emits these events after invoking its storage operations; they are recorded as reports from the file manager, not independent proof of the resulting file contents.
 - Branches: create, edit, delete and restore were traced. Replacement of branch contact numbers now records the old and new list in the same database transaction.
 - Sales Transactions and Payments: create/edit, status, confirm, cancellation, deletion, restore, payment creation and approval paths were traced. Confirmation and payment disapproval now have named events in addition to record changes. Maya failure and cancellation return signals are recorded separately from payment status, and webhook actors are identified as unverified callbacks. Payment gateway and external delivery behavior have not been verified end to end.
-- Settings and Account Management: website and account settings, roles, permissions, and access-right writes use model or audited bulk events. Password fields are redacted. Full UI and permission-path testing remains.
+- Settings and Account Management: website and account settings, roles, permissions, and access-right writes use model or audited bulk events. Permission grants and revocations identify the role and permission. Password fields are redacted. Full UI and permission-path testing remains.
 - Mailing List: subscriber, group, membership, campaign and history writes were traced. A named event records each delivery submitted by an admin; the worker's model event records a later sent-flag change. Submission and the flag do not prove recipient delivery.
 - Products and Categories: create, edit, status, delete and restore writes were traced. Product tags removed through a bulk permanent delete now retain their old values. Media storage still needs a live check.
-- Popup Messages, Production Branches, Coupons, Gift Certificates, Delivery Rates and Shareable Links: controller write paths were traced to model events or audited bulk/query-builder operations. Actual CSV imports, exports and live page behavior remain unverified.
+- Popup Messages, Production Branches, Coupons, Gift Certificates, Delivery Rates and Shareable Links: controller write paths were traced to model events or audited bulk/query-builder operations. Gift-certificate imports have a count summary and CSV export requests have a separate entry. Actual CSV imports, exports and live page behavior remain unverified.
 
 ## Remaining admin page-level review
 
