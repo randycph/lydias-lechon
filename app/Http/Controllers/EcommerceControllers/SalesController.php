@@ -634,6 +634,16 @@ class SalesController extends Controller
             'payment_status' => $payment && $payment?->payment_type == 'COD' ? 'PAID' : 'UNPAID'
         ]);
 
+        app(AuditTrail::class)->record(
+            'order_confirmed',
+            'confirmed transaction #' . $sales->order_number,
+            [
+                'subject_type' => SalesHeader::class,
+                'subject_id' => (string) $sales->id,
+                'reference' => $sales->order_number,
+            ]
+        );
+
         $sh = new SalesHeader();
         if ($sales->order_source == 'Web') {
             $sh->assign_to_production_branch($sales, 1);
@@ -655,6 +665,18 @@ class SalesController extends Controller
         $s = app(AuditTrail::class)->updateWhere(SalesPayment::whereId($id), ['status' => 'CANCELLED']);
         $s = app(AuditTrail::class)->deleteWhere(SalesPayment::whereId($id));
         $data = SalesPayment::withTrashed()->whereId($id)->first();
+
+        if ($s) {
+            app(AuditTrail::class)->record(
+                'payment_disapproved',
+                'disapproved ' . $data->payment_type . ' payment for transaction #' . $data->sales->order_number,
+                [
+                    'subject_type' => SalesPayment::class,
+                    'subject_id' => (string) $data->id,
+                    'reference' => $data->sales->order_number,
+                ]
+            );
+        }
 
         if(strlen($data->sales->email) > 5){
             Mail::to($data->sales->email)->send(new PaymentDisapprovedAdmin($data));

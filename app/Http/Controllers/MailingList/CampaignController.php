@@ -282,6 +282,21 @@ class CampaignController extends Controller
         $campaignHistory->save();
 
         dispatch(new SendCampaignToSubscriberJob($subscriber, $campaign, $campaignHistory));
+
+        app(AuditTrail::class)->record(
+            'campaign_delivery_submitted',
+            'submitted campaign ' . $campaign->name . ' for delivery to subscriber #' . $subscriber->id,
+            [
+                'subject_type' => Campaign::class,
+                'subject_id' => (string) $campaign->id,
+                'reference' => (string) $campaign->id,
+                'new_values' => json_encode([
+                    'subscriber_id' => $subscriber->id,
+                    'group_id' => $groupId,
+                    'delivery_id' => $campaignHistory->id,
+                ]),
+            ]
+        );
     }
 
 }

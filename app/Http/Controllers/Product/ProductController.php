@@ -325,7 +325,7 @@ class ProductController extends Controller
 
     public function update_tags($id,$tags)
     {
-        $delete = ProductTag::where('product_id',$id)->forceDelete();
+        $delete = app(AuditTrail::class)->forceDeleteWhere(ProductTag::where('product_id', $id));
 
         if($delete){
             foreach(explode(',',$tags) as $tag){

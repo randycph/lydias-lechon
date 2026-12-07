@@ -10,11 +10,20 @@ This checklist follows the active admin sidebar in `resources/views/admin/layout
 - Forecaster: list, assignment, production quantity changes, cancellation, and removal. Assignment has an explicit event and selected bulk changes use the audit service. Browser testing remains.
 - CMS Menu: create, quick update, edit, link changes, active-menu replacement, delete, bulk delete, and restore. Model and instrumented bulk changes cover these operations in code; live end-to-end testing remains.
 - Users: profile and activity links now use the separate audit trail; create, edit, activation and role changes use model events. Related branch removals use the audited bulk path. Further page-level testing remains.
+- Daily Leftover: list, add, edit and print paths were traced. Editing replaces rows; permanent bulk deletions now record the prior rows before replacements are created.
+- Pages, Banners and News: create, edit, publish, delete and restore paths use model or audited bulk events. File paths are captured when reflected in a model; individual media operations outside the file manager still need direct verification.
+- Files: the file manager's upload, delete, rename, move, folder, crop and resize completion events now create audit entries. The vendor emits these events after invoking its storage operations; they are recorded as reports from the file manager, not independent proof of the resulting file contents.
+- Branches: create, edit, delete and restore were traced. Replacement of branch contact numbers now records the old and new list in the same database transaction.
+- Sales Transactions and Payments: create/edit, status, confirm, cancellation, deletion, restore, payment creation and approval paths were traced. Confirmation and payment disapproval now have named events in addition to record changes. Payment gateway and external delivery behavior have not been verified end to end.
+- Settings and Account Management: website and account settings, roles, permissions, and access-right writes use model or audited bulk events. Password fields are redacted. Full UI and permission-path testing remains.
+- Mailing List: subscriber, group, membership, campaign and history writes were traced. A named event records each delivery submitted by an admin; the worker's model event records a later sent-flag change. Submission and the flag do not prove recipient delivery.
+- Products and Categories: create, edit, status, delete and restore writes were traced. Product tags removed through a bulk permanent delete now retain their old values. Media storage still needs a live check.
+- Popup Messages, Production Branches, Coupons, Gift Certificates, Delivery Rates and Shareable Links: controller write paths were traced to model events or audited bulk/query-builder operations. Actual CSV imports, exports and live page behavior remain unverified.
 
 ## Remaining admin page-level review
 
-- Reports, Daily Leftover, Pages, Banners, Files, News, Settings and Account Management.
-- Mailing List, Popup Messages, Products and Categories, Production Branches, Coupons, Gift Certificates, Delivery Rates, Branches, Sales Transactions, Sales Payments, Pending Deletion and Shareable Links.
-- Role-specific sidebar variations, imports, exports, file-manager operations, AJAX actions and page-specific validation or failure paths.
+- Reports and the remaining page-specific validation, file storage and permission paths in the modules above.
+- Remaining page-specific operations and external integration outcomes in Sales Transactions and Payments. The Pending Deletion action uses a soft delete, captured by model events; the legacy log calls it permanent, which does not describe the actual operation.
+- Role-specific sidebar variations, imports, exports, file-manager integration, AJAX actions and page-specific validation or failure paths.
 
 Some generic request and model-event logging already exists for these pages, but this checklist does not treat that as proof that every business action has a specific, accurate audit entry or before-and-after values.

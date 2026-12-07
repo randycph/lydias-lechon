@@ -135,10 +135,39 @@ class BranchController extends Controller
                 ->unique(fn ($b) => $b['type'].'|'.$b['number'].'|'.$b['name'])
                 ->values();
 
+            $previousNumbers = $branch->numbers->map(function ($number) {
+                return [
+                    'type' => $number->type,
+                    'number' => $number->number,
+                    'name' => $number->name,
+                ];
+            })->values()->all();
+            $newNumbers = $incoming->map(function ($number) {
+                return [
+                    'type' => $number['type'],
+                    'number' => $number['number'],
+                    'name' => $number['name'],
+                ];
+            })->values()->all();
+
             $branch->numbers()->delete();
 
             if ($incoming->isNotEmpty()) {
                 $branch->numbers()->insert($incoming->all());
+            }
+
+            if ($previousNumbers !== $newNumbers) {
+                app(AuditTrail::class)->record(
+                    'branch_numbers_updated',
+                    'updated contact numbers for branch ' . $branch->name,
+                    [
+                        'subject_type' => Branch::class,
+                        'subject_id' => (string) $branch->id,
+                        'reference' => (string) $branch->id,
+                        'old_values' => json_encode($previousNumbers, JSON_INVALID_UTF8_SUBSTITUTE),
+                        'new_values' => json_encode($newNumbers, JSON_INVALID_UTF8_SUBSTITUTE),
+                    ]
+                );
             }
         });
 

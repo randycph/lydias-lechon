@@ -18,6 +18,36 @@ class EventServiceProvider extends ServiceProvider
         Registered::class => [
             SendEmailVerificationNotification::class,
         ],
+        \UniSharp\LaravelFilemanager\Events\FileWasUploaded::class => [
+            \App\Listeners\AuditFileManagerEvent::class,
+        ],
+        \UniSharp\LaravelFilemanager\Events\FileWasDeleted::class => [
+            \App\Listeners\AuditFileManagerEvent::class,
+        ],
+        \UniSharp\LaravelFilemanager\Events\FileWasRenamed::class => [
+            \App\Listeners\AuditFileManagerEvent::class,
+        ],
+        \UniSharp\LaravelFilemanager\Events\FileWasMoving::class => [
+            \App\Listeners\AuditFileManagerEvent::class,
+        ],
+        \UniSharp\LaravelFilemanager\Events\FolderWasCreated::class => [
+            \App\Listeners\AuditFileManagerEvent::class,
+        ],
+        \UniSharp\LaravelFilemanager\Events\FolderWasDeleted::class => [
+            \App\Listeners\AuditFileManagerEvent::class,
+        ],
+        \UniSharp\LaravelFilemanager\Events\FolderWasRenamed::class => [
+            \App\Listeners\AuditFileManagerEvent::class,
+        ],
+        \UniSharp\LaravelFilemanager\Events\FolderWasMoving::class => [
+            \App\Listeners\AuditFileManagerEvent::class,
+        ],
+        \UniSharp\LaravelFilemanager\Events\ImageWasCropped::class => [
+            \App\Listeners\AuditFileManagerEvent::class,
+        ],
+        \UniSharp\LaravelFilemanager\Events\ImageWasResized::class => [
+            \App\Listeners\AuditFileManagerEvent::class,
+        ],
         \Illuminate\Auth\Events\Logout::class => [
             \App\Listeners\AuditLogout::class,
         ],

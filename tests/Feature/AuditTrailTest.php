@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\EcommerceModel\JobOrder;
 use App\EcommerceModel\SalesPayment;
+use App\Http\Controllers\EcommerceControllers\BranchController;
 use App\Http\Controllers\Settings\CustomerController;
 use App\Http\Middleware\AuditRequest;
 use App\Listeners\LinkAuditSession;
@@ -143,6 +144,84 @@ class AuditTrailTest extends TestCase
         $event = AuditEvent::where('event_type', 'model_created')->firstOrFail();
         $this->assertSame('0048849', $event->reference);
         $this->assertSame('created job order #JO123 for transaction #0048849', $event->description);
+    }
+
+    public function test_branch_contact_replacement_records_before_and_after_numbers(): void
+    {
+        Schema::create('branches', function ($table) {
+            $table->increments('id');
+            foreach ([
+                'name', 'code', 'address', 'contact_nos', 'contact_person', 'email_address',
+                'hotline', 'branch_type', 'token', 'commissary', 'direction_link',
+                'google_map_link', 'pickup_branch', 'delivery_branch', 'is_head_office',
+                'jo_select_branch', 'status', 'user_id',
+            ] as $column) {
+                $table->string($column)->nullable();
+            }
+            $table->softDeletes();
+            $table->timestamps();
+        });
+        Schema::create('branch_numbers', function ($table) {
+            $table->increments('id');
+            $table->unsignedInteger('branch_id');
+            $table->string('type');
+            $table->string('number');
+            $table->string('name');
+            $table->timestamps();
+        });
+        \DB::table('branches')->insert(['id' => 1, 'name' => 'Main']);
+        \DB::table('branch_numbers')->insert([
+            'branch_id' => 1,
+            'type' => 'Mobile',
+            'number' => '111',
+            'name' => 'Office',
+        ]);
+        $admin = new User(['name' => 'Admin', 'email' => 'admin@example.com']);
+        $admin->id = 99;
+        Auth::setUser($admin);
+        $controller = (new \ReflectionClass(BranchController::class))->newInstanceWithoutConstructor();
+        $request = Request::create('/branch/1', 'PUT', [
+            'name' => 'Main',
+            'branches' => [['type' => 'Mobile', 'number' => '222', 'name' => 'Office']],
+        ]);
+
+        $controller->update($request, 1);
+
+        $event = AuditEvent::where('event_type', 'branch_numbers_updated')->firstOrFail();
+        $this->assertSame('111', json_decode($event->old_values, true)[0]['number']);
+        $this->assertSame('222', json_decode($event->new_values, true)[0]['number']);
+        $this->assertSame(99, (int) $event->actor_id);
+        $this->assertSame('222', \DB::table('branch_numbers')->value('number'));
+    }
+
+    public function test_file_manager_rename_records_before_and_after_paths(): void
+    {
+        event(new \UniSharp\LaravelFilemanager\Events\FileWasRenamed('old/photo.jpg', 'new/photo.jpg'));
+
+        $event = AuditEvent::where('event_type', 'file_manager')->firstOrFail();
+        $this->assertSame('old/photo.jpg', json_decode($event->old_values, true)['path']);
+        $this->assertSame('new/photo.jpg', json_decode($event->new_values, true)['path']);
+        $this->assertStringContainsString('renamed file', $event->description);
+    }
+
+    public function test_bulk_force_delete_records_previous_values_and_removes_rows(): void
+    {
+        $item = AuditTestItem::create(['name' => 'previous leftover']);
+        $deletedItem = AuditTestItem::create(['name' => 'previously deleted']);
+        $deletedItem->delete();
+        AuditEvent::where('event_type', 'model_deleted')->delete();
+
+        $affected = app(AuditTrail::class)->forceDeleteWhere(
+            AuditTestItem::whereIn('id', [$item->id, $deletedItem->id])
+        );
+
+        $events = AuditEvent::where('event_type', 'model_deleted')->orderBy('subject_id')->get();
+        $this->assertSame(2, $affected);
+        $this->assertNull(AuditTestItem::withTrashed()->find($item->id));
+        $this->assertNull(AuditTestItem::withTrashed()->find($deletedItem->id));
+        $this->assertCount(2, $events);
+        $this->assertSame('previous leftover', json_decode($events[0]->old_values, true)['name']);
+        $this->assertSame('previously deleted', json_decode($events[1]->old_values, true)['name']);
     }
 
     public function test_payment_status_uses_order_reference_and_redacts_card_number(): void

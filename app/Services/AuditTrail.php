@@ -150,14 +150,30 @@ class AuditTrail
         return $this->changeWhere($query, 'delete');
     }
 
+    public function forceDeleteWhere(Builder $query): int
+    {
+        return $this->changeWhere($query, 'force_delete');
+    }
+
     private function changeWhere(Builder $query, string $action, array $values = []): int
     {
         $model = $query->getModel();
         $connection = $model->getConnection();
 
         return $connection->transaction(function () use ($query, $action, $values, $model) {
-            $before = (clone $query)->lockForUpdate()->get();
-            $affected = $action === 'update' ? $query->update($values) : $query->delete();
+            $snapshot = clone $query;
+            if ($action === 'force_delete') {
+                $snapshot->withoutGlobalScopes();
+            }
+            $before = $snapshot->lockForUpdate()->get();
+
+            if ($action === 'update') {
+                $affected = $query->update($values);
+            } elseif ($action === 'force_delete') {
+                $affected = $query->forceDelete();
+            } else {
+                $affected = $query->delete();
+            }
 
             if ($affected === 0 || $before->isEmpty()) {
                 return $affected;
@@ -374,7 +390,13 @@ class AuditTrail
                 . ' with status ' . $new['status'];
         }
 
-        return $event . ' ' . Str::headline(class_basename($model)) . ' #' . $reference;
+        $label = Str::headline(class_basename($model));
+        $name = $model->getAttribute('name') ?: $model->getAttribute('title');
+        if ($name) {
+            return $event . ' ' . $label . ' ' . $name . ' (#' . $reference . ')';
+        }
+
+        return $event . ' ' . $label . ' #' . $reference;
     }
 
     private function redact(array $values): array
