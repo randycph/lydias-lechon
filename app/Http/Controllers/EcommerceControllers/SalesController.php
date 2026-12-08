@@ -712,18 +712,12 @@ class SalesController extends Controller
             }
         }
 
-        if(auth()->user()->role_id == 4) {
+        if (auth()->user()->role_id == 4) {
             $customConditions = [
                 [
                     'field' => 'status',
                     'operator' => '=',
                     'value' => 'active',
-                    'apply_to_deleted_data' => true
-                ],
-                [
-                    'field' => 'order_source',
-                    'operator' => '=',
-                    'value' => session('branch'),
                     'apply_to_deleted_data' => true
                 ]
             ];
@@ -2164,31 +2158,15 @@ class SalesController extends Controller
             return redirect()->route('sales-transaction.driver_sales_transaction');
         } 
 
-        if(auth()->user()->role_id == 4) // branch manager user
-            $customConditions = [
-                [
-                    'field' => 'status',
-                    'operator' => '=',
-                    'value' => 'active',
-                    'apply_to_deleted_data' => true
-                ],
-                [
-                    'field' => 'order_source',
-                    'operator' => '=',
-                    'value' => session('branch'),
-                    'apply_to_deleted_data' => true
-                ]
-            ];
-        else {
-            $customConditions = [
-                [
-                    'field' => 'status',
-                    'operator' => '=',
-                    'value' => 'active',
-                    'apply_to_deleted_data' => true
-                ],
-            ];
-        }
+        $customConditions = [
+            [
+                'field' => 'status',
+                'operator' => '=',
+                'value' => 'active',
+                'apply_to_deleted_data' => true
+            ],
+        ];
+
         $today = now();
         
         $roleId        = auth()->user()->role_id;
