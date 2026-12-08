@@ -607,6 +607,7 @@ Route::group(['middleware' => ['authenticated', 'cmsUserOnly']], function () {
 
     Route::get('/admin/ajax/search-users', [ReportsController::class, 'searchUsers'])->name('ajax.search-users');
     Route::get('/admin/ajax/search-users-forecaster', [ReportsController::class, 'searchUsersForecaster'])->name('ajax.search-users-forecaster');
+    Route::get('/admin/ajax/search-external-users', [ReportsController::class, 'searchExternalUsers'])->name('ajax.search-external-users');
 
 
     //
