@@ -355,20 +355,72 @@ class UserController extends Controller
 
     public function destroy(User $user)
     {
+        abort_unless(
+            Auth::user()->is_an_admin()
+                || Auth::user()->has_access_to_route('users.destroy'),
+            403
+        );
+
+        if ($user->user_type !== 'cms') {
+            $this->recordUserDeletionRejection($user, 'target_is_not_an_admin_user');
+
+            abort(404);
+        }
+
+        if ((int) $user->id === (int) Auth::id()) {
+            $this->recordUserDeletionRejection($user, 'cannot_delete_current_user');
+
+            return back()->with('error', 'You cannot delete your own account.');
+        }
+
+        if ((int) $user->role_id === 1
+            && User::where('user_type', 'cms')->where('role_id', 1)->count() <= 1) {
+            $this->recordUserDeletionRejection($user, 'cannot_delete_last_administrator');
+
+            return back()->with('error', 'The last administrator account cannot be deleted.');
+        }
+
+        $oldValues = [
+            'deleted_at' => $user->deleted_at,
+            'is_active' => $user->is_active,
+            'role_id' => $user->role_id,
+            'user_type' => $user->user_type,
+        ];
+
+        if ($user->delete()) {
+            app(AuditTrail::class)->record(
+                'admin_user_deleted',
+                'deleted admin user #' . $user->id,
+                [
+                    'subject_type' => User::class,
+                    'subject_id' => (string) $user->id,
+                    'reference' => (string) $user->id,
+                    'old_values' => json_encode($oldValues, JSON_INVALID_UTF8_SUBSTITUTE),
+                    'new_values' => json_encode([
+                        'deleted_at' => $user->deleted_at,
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+        }
+
+        return redirect()->route('users.index')->with('success', 'Admin user was deleted.');
+    }
+
+    private function recordUserDeletionRejection(User $user, string $reason): void
+    {
         app(AuditTrail::class)->record(
-            'admin_user_deletion_unavailable',
-            'attempted to delete admin user #' . $user->id . '; no change was applied',
+            'admin_user_deletion_rejected',
+            'rejected deletion of admin user #' . $user->id,
             [
                 'subject_type' => User::class,
                 'subject_id' => (string) $user->id,
                 'reference' => (string) $user->id,
-                'new_values' => json_encode(['result' => 'not_implemented'], JSON_INVALID_UTF8_SUBSTITUTE),
+                'new_values' => json_encode([
+                    'result' => 'rejected',
+                    'reason' => $reason,
+                ], JSON_INVALID_UTF8_SUBSTITUTE),
             ]
         );
-
-        return response()->json([
-            'message' => 'User deletion is not available. No changes were made.',
-        ], 501);
     }
 
     public function filter(Request $request)

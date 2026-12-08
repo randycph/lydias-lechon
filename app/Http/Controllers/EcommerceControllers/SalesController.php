@@ -33,6 +33,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 
 use App\EcommerceModel\Branch;
 use App\EcommerceModel\JobOrder;
@@ -252,6 +253,15 @@ class SalesController extends Controller
 
     public function update_dateneeded(Request $request){
         $sales = SalesHeader::findOrFail($request->update_dateneeded_id);
+        $previousDeliveryDetails = [
+            'delivery_type' => $sales->delivery_type,
+            'customer_location' => $sales->customer_location,
+            'outlet' => $sales->outlet,
+            'delivery_branch' => $sales->delivery_branch,
+            'customer_delivery_adress' => $sales->customer_delivery_adress,
+            'instruction' => $sales->instruction,
+            'delivery_fee_amount' => $sales->delivery_fee_amount,
+        ];
     
         if (
             (!auth()->user()->is_an_admin() && !auth()->user()->is_supervisor()) &&
@@ -261,31 +271,6 @@ class SalesController extends Controller
         }
 
 
-        // if(isset($request->delivery_branch)){
-        //     SalesHeader::whereId($request->update_dateneeded_id)->update(['delivery_branch' => $request->delivery_branch]);
-        // }
-
-        if ($request->filled('delivery_branch')
-            && $sales->delivery_branch !== $request->input('delivery_branch')) {
-            app(AuditTrail::class)->record(
-                'sales_action_unavailable',
-                'attempted to change delivery branch for transaction #' . $sales->order_number
-                    . '; no change was applied',
-                [
-                    'subject_type' => SalesHeader::class,
-                    'subject_id' => (string) $sales->id,
-                    'reference' => (string) $sales->order_number,
-                    'old_values' => json_encode([
-                        'delivery_branch' => $sales->delivery_branch,
-                    ], JSON_INVALID_UTF8_SUBSTITUTE),
-                    'new_values' => json_encode([
-                        'requested_delivery_branch' => $request->input('delivery_branch'),
-                        'result' => 'not_applied',
-                    ], JSON_INVALID_UTF8_SUBSTITUTE),
-                ]
-            );
-        }
-        
         if ($request->has('open_date') && $request->open_date == 'on') {
             app(AuditTrail::class)->updateWhere(SalesHeader::whereId($request->update_dateneeded_id), [
                 'delivery_status' => 'Open Date'
@@ -470,6 +455,40 @@ class SalesController extends Controller
                 'customer_location' => '',
                 'delivery_branch' => null
             ]);
+        }
+
+        $sales->refresh();
+        $currentDeliveryDetails = [
+            'delivery_type' => $sales->delivery_type,
+            'customer_location' => $sales->customer_location,
+            'outlet' => $sales->outlet,
+            'delivery_branch' => $sales->delivery_branch,
+            'customer_delivery_adress' => $sales->customer_delivery_adress,
+            'instruction' => $sales->instruction,
+            'delivery_fee_amount' => $sales->delivery_fee_amount,
+        ];
+
+        $oldDeliveryDetails = [];
+        $newDeliveryDetails = [];
+        foreach ($previousDeliveryDetails as $field => $oldValue) {
+            if ($oldValue !== $currentDeliveryDetails[$field]) {
+                $oldDeliveryDetails[$field] = $oldValue;
+                $newDeliveryDetails[$field] = $currentDeliveryDetails[$field];
+            }
+        }
+
+        if ($newDeliveryDetails) {
+            app(AuditTrail::class)->record(
+                'sales_delivery_details_updated',
+                'updated delivery details for transaction #' . $sales->order_number,
+                [
+                    'subject_type' => SalesHeader::class,
+                    'subject_id' => (string) $sales->id,
+                    'reference' => (string) $sales->order_number,
+                    'old_values' => json_encode($oldDeliveryDetails, JSON_INVALID_UTF8_SUBSTITUTE),
+                    'new_values' => json_encode($newDeliveryDetails, JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
         }
 
         if(!request()->has('from_update_all')){
@@ -2127,18 +2146,51 @@ class SalesController extends Controller
     
     public function update_delivery_branch(Request $request)
     {
-        app(AuditTrail::class)->record(
-            'sales_action_unavailable',
-            'attempted to change a delivery branch through an unimplemented endpoint',
-            [
-                'reference' => (string) ($request->input('sales_id') ?? $request->input('id') ?? ''),
-                'new_values' => json_encode(['result' => 'not_implemented'], JSON_INVALID_UTF8_SUBSTITUTE),
-            ]
+        abort_unless(
+            auth()->user()->is_an_admin()
+                || auth()->user()->has_access_to_route('sales.update_delivery_branch'),
+            403
         );
 
-        return response()->json([
-            'message' => 'Changing the delivery branch is not available through this endpoint. No changes were made.',
-        ], 501);
+        $salesId = $request->input('sales_header_id')
+            ?? $request->input('sales_id')
+            ?? $request->input('update_dateneeded_id')
+            ?? $request->input('id');
+
+        $request->merge(['sales_header_id' => $salesId]);
+        $validated = $request->validate([
+            'sales_header_id' => 'required|integer|exists:ecommerce_sales_headers,id',
+            'delivery_branch' => [
+                'required',
+                'string',
+                Rule::exists('branches', 'name')->where(function ($query) {
+                    $query->where('status', 1)
+                        ->where('delivery_branch', 1);
+                }),
+            ],
+        ]);
+
+        $sales = SalesHeader::findOrFail($validated['sales_header_id']);
+        $oldBranch = $sales->delivery_branch;
+        $sales->update(['delivery_branch' => $validated['delivery_branch']]);
+
+        if ($oldBranch !== $sales->delivery_branch) {
+            app(AuditTrail::class)->record(
+                'sales_delivery_branch_updated',
+                'changed delivery branch for transaction #' . $sales->order_number,
+                [
+                    'subject_type' => SalesHeader::class,
+                    'subject_id' => (string) $sales->id,
+                    'reference' => (string) $sales->order_number,
+                    'old_values' => json_encode(['delivery_branch' => $oldBranch], JSON_INVALID_UTF8_SUBSTITUTE),
+                    'new_values' => json_encode([
+                        'delivery_branch' => $sales->delivery_branch,
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+        }
+
+        return back()->with('success', 'Delivery branch successfully updated.');
     }
 
     public function payments()
