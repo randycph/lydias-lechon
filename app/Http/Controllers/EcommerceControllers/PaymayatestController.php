@@ -47,6 +47,9 @@ class PaymayatestController extends Controller
     {
         $salesPayment = SalesPayment::findOrFail($id);
         $salesHeader  = $salesPayment->sales;
+        $transactionReference = optional($salesHeader)->order_number
+            ?: optional($salesHeader)->id
+            ?: $salesPayment->sales_header_id;
 
         // Already paid? Do nothing (idempotent)
         if ($salesPayment->status === 'PAID') {
@@ -62,15 +65,27 @@ class PaymayatestController extends Controller
                 ->get($this->paymaya_url() . '/' . $salesPayment->receipt_number);
 
             if (!$res->successful()) {
-                logger('PAYMAYA CHECK FAILED', [
-                    'status' => $res->status(),
-                    'body'   => $res->body(),
-                ]);
+                app(AuditTrail::class)->record(
+                    'payment_provider_lookup_failed',
+                    'Paymaya test API lookup failed for payment #' . $salesPayment->id,
+                    [
+                        'actor_id' => null,
+                        'actor_name' => 'Paymaya test API (TLS verification disabled)',
+                        'session_owner_id' => null,
+                        'subject_type' => SalesPayment::class,
+                        'subject_id' => (string) $salesPayment->id,
+                        'reference' => (string) $transactionReference,
+                        'response_status' => $res->status(),
+                        'old_values' => json_encode([
+                            'amount' => $salesPayment->amount,
+                            'status' => $salesPayment->status,
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                    ]
+                );
                 return false;
             }
 
             $data = $res->json();
-            logger('PAYMAYA CHECK RESPONSE', $data);
 
             /**
              * FFICIAL SUCCESS CONDITIONS
@@ -79,6 +94,29 @@ class PaymayatestController extends Controller
                 ($data['status'] ?? null) !== 'COMPLETED' ||
                 ($data['paymentStatus'] ?? null) !== 'PAYMENT_SUCCESS'
             ) {
+                app(AuditTrail::class)->record(
+                    'payment_provider_result',
+                    'Paymaya test API reported a non-success result for transaction #'
+                        . $transactionReference,
+                    [
+                        'actor_id' => null,
+                        'actor_name' => 'Paymaya test API (TLS verification disabled)',
+                        'session_owner_id' => null,
+                        'subject_type' => SalesPayment::class,
+                        'subject_id' => (string) $salesPayment->id,
+                        'reference' => (string) $transactionReference,
+                        'old_values' => json_encode([
+                            'amount' => $salesPayment->amount,
+                            'status' => $salesPayment->status,
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                        'new_values' => json_encode([
+                            'provider_status' => $data['status'] ?? null,
+                            'provider_payment_status' => $data['paymentStatus'] ?? null,
+                            'local_payment_updated' => false,
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                    ]
+                );
+
                 return false;
             }
 
@@ -88,6 +126,11 @@ class PaymayatestController extends Controller
             $paidAmount = (float)
                 $data['paymentDetails']['responses']['efs']['amount']['total']['value'];
 
+            $oldPaymentValues = [
+                'amount' => $salesPayment->amount,
+                'status' => $salesPayment->status,
+            ];
+
             // =========================
             // UPDATE PAYMENT RECORD
             // =========================
@@ -95,6 +138,25 @@ class PaymayatestController extends Controller
                 'amount' => $paidAmount,
                 'status' => 'PAID',
             ]);
+
+            app(AuditTrail::class)->record(
+                'payment_provider_result',
+                'Paymaya test API reported successful payment for transaction #'
+                    . $transactionReference,
+                [
+                    'actor_id' => null,
+                    'actor_name' => 'Paymaya test API (TLS verification disabled)',
+                    'session_owner_id' => null,
+                    'subject_type' => SalesPayment::class,
+                    'subject_id' => (string) $salesPayment->id,
+                    'reference' => (string) $transactionReference,
+                    'old_values' => json_encode($oldPaymentValues, JSON_INVALID_UTF8_SUBSTITUTE),
+                    'new_values' => json_encode([
+                        'amount' => $paidAmount,
+                        'status' => 'PAID',
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
 
             // =========================
             // CONFIRM MAIN SALES
@@ -145,9 +207,21 @@ class PaymayatestController extends Controller
             return true;
 
         } catch (\Throwable $th) {
-            logger('PAYMAYA CHECK ERROR', [
-                'error' => $th->getMessage(),
-            ]);
+            app(AuditTrail::class)->record(
+                'payment_provider_lookup_failed',
+                'Paymaya test API lookup raised an error for payment #' . $salesPayment->id,
+                [
+                    'actor_id' => null,
+                    'actor_name' => 'Paymaya test API (TLS verification disabled)',
+                    'session_owner_id' => null,
+                    'subject_type' => SalesPayment::class,
+                    'subject_id' => (string) $salesPayment->id,
+                    'reference' => (string) $transactionReference,
+                    'new_values' => json_encode([
+                        'error_type' => get_class($th),
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
             return false;
         }
     }
