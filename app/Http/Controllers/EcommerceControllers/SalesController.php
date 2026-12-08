@@ -656,6 +656,8 @@ class SalesController extends Controller
 
     public function index()
     {
+        abort_unless(auth()->user()->has_access_to_route('sales-transaction.index'), 403);
+
         if (auth()->user()->role_id == config('auth.driver_role_id')) {
             return redirect()->route('sales-transaction.driver_sales_transaction');
         } 
