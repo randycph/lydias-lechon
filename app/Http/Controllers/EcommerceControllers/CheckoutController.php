@@ -339,48 +339,114 @@ class CheckoutController extends Controller
                             );
 
                             if ($affected > 0) {
-                                app(AuditTrail::class)->record(
-                                    'payment_provider_result',
-                                    'Paynamics reported a successful result for transaction #' . $sales->order_number,
-                                    [
-                                        'actor_id' => null,
-                                        'actor_name' => 'Paynamics callback',
-                                        'session_owner_id' => null,
-                                        'subject_type' => SalesHeader::class,
-                                        'subject_id' => (string) $sales->id,
-                                        'reference' => (string) $sales->order_number,
-                                        'old_values' => json_encode($oldValues, JSON_INVALID_UTF8_SUBSTITUTE),
-                                        'new_values' => json_encode([
-                                            'status' => 'PAID',
-                                            'payment_status' => $sales->payment_status,
-                                            'delivery_status' => 'Processing Stock',
-                                        ], JSON_INVALID_UTF8_SUBSTITUTE),
-                                    ]
-                                );
+                                $sales->refresh();
                             }
+
+                            app(AuditTrail::class)->record(
+                                'payment_provider_result',
+                                'Paynamics reported a successful result for transaction #' . $sales->order_number,
+                                [
+                                    'actor_id' => null,
+                                    'actor_name' => 'Paynamics callback (signature verified)',
+                                    'session_owner_id' => null,
+                                    'subject_type' => SalesHeader::class,
+                                    'subject_id' => (string) $sales->id,
+                                    'reference' => (string) $sales->order_number,
+                                    'old_values' => json_encode($oldValues, JSON_INVALID_UTF8_SUBSTITUTE),
+                                    'new_values' => json_encode([
+                                        'status' => $sales->status,
+                                        'payment_status' => $sales->payment_status,
+                                        'delivery_status' => $sales->delivery_status,
+                                        'matched_transaction' => true,
+                                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                                ]
+                            );
+                        } else {
+                            app(AuditTrail::class)->record(
+                                'payment_provider_result',
+                                'Paynamics reported success for an unmatched transaction',
+                                [
+                                    'actor_id' => null,
+                                    'actor_name' => 'Paynamics callback (signature verified)',
+                                    'session_owner_id' => null,
+                                    'reference' => (string) $application->request_id,
+                                    'new_values' => json_encode([
+                                        'response_code' => (string) $responseStatus->response_code,
+                                        'matched_transaction' => false,
+                                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                                ]
+                            );
                         }
                     } else {
+                        $matchingTransactionExists = SalesHeader::where(
+                            'order_number',
+                            $application->request_id
+                        )->exists();
+
                         app(AuditTrail::class)->record(
                             'payment_provider_result',
                             'Paynamics reported a failed result for transaction #' . $application->request_id,
                             [
                                 'actor_id' => null,
-                                'actor_name' => 'Paynamics callback',
+                                'actor_name' => 'Paynamics callback (signature verified)',
                                 'session_owner_id' => null,
                                 'reference' => (string) $application->request_id,
                                 'new_values' => json_encode([
                                     'response_code' => (string) $responseStatus->response_code,
+                                    'matched_transaction' => $matchingTransactionExists,
                                 ], JSON_INVALID_UTF8_SUBSTITUTE),
                             ]
                         );
                     }
                 } else {
+                    app(AuditTrail::class)->record(
+                        'payment_callback_rejected',
+                        'rejected a Paynamics callback with an invalid signature',
+                        [
+                            'actor_id' => null,
+                            'actor_name' => 'Paynamics callback (signature invalid)',
+                            'session_owner_id' => null,
+                            'reference' => isset($application->request_id)
+                                ? (string) $application->request_id
+                                : null,
+                            'new_values' => json_encode([
+                                'result' => 'invalid_signature',
+                            ], JSON_INVALID_UTF8_SUBSTITUTE),
+                        ]
+                    );
+
                     echo "</br>INVALID SIGNATURE";
                 }
+            } else {
+                app(AuditTrail::class)->record(
+                    'payment_callback_rejected',
+                    'rejected a Paynamics callback without a payment response',
+                    [
+                        'actor_id' => null,
+                        'actor_name' => 'Paynamics callback (unverified)',
+                        'session_owner_id' => null,
+                        'new_values' => json_encode([
+                            'result' => 'missing_paymentresponse',
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                    ]
+                );
             }
         }
-        catch(Exception $ex)
-        {echo $ex->getMessage();}
+        catch(\Throwable $ex)
+        {
+            app(AuditTrail::class)->record(
+                'payment_callback_rejected',
+                'Paynamics callback processing failed',
+                [
+                    'actor_id' => null,
+                    'actor_name' => 'Paynamics callback (processing error)',
+                    'session_owner_id' => null,
+                    'new_values' => json_encode([
+                        'error_type' => get_class($ex),
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+        }
     }
 
     public function get_percentage($rank,$data){
