@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\MailingList;
 
+use App\Services\AuditTrail;
+
 use App\Helpers\ListingHelper;
 use App\Models\Permission;
 use App\MailingListModel\Group;
@@ -62,7 +64,7 @@ class GroupController extends Controller
         $group = Group::create($newGroup);
 
         if (isset($newGroup['subscribers'])) {
-            $group->subscribers()->sync($newGroup['subscribers']);
+            app(AuditTrail::class)->changeRelation($group->subscribers(), 'sync', $newGroup['subscribers']);
         }
 
         if ($group) {
@@ -111,7 +113,7 @@ class GroupController extends Controller
         $group->update($updateGroup);
 
         if (isset($updateGroup['subscribers'])) {
-            $group->subscribers()->sync($updateGroup['subscribers']);
+            app(AuditTrail::class)->changeRelation($group->subscribers(), 'sync', $updateGroup['subscribers']);
         }
 
         if ($group) {
@@ -141,7 +143,7 @@ class GroupController extends Controller
     {
         $deleteIds = explode(',', request('ids'));
         if (sizeof($deleteIds) > 0 ) {
-            $delete = Group::whereIn('id', $deleteIds)->delete();
+            $delete = app(AuditTrail::class)->deleteWhere(Group::whereIn('id', $deleteIds));
             if ($delete) {
                 return back()->with('success', 'The download manager category\s has been deleted');
             }

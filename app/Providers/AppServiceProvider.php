@@ -35,6 +35,12 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot()
     {
+        foreach (['created', 'updated', 'deleted', 'restored'] as $event) {
+            \Illuminate\Support\Facades\Event::listen('eloquent.' . $event . ': *', function ($name, $models) use ($event) {
+                app(\App\Services\AuditTrail::class)->modelChanged($event, $models[0]);
+            });
+        }
+
         if (app()->runningInConsole() || app()->environment('testing')) {
             return;
         }

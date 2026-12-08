@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\EcommerceControllers;
 
+use App\Services\AuditTrail;
+
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
 use Illuminate\Support\Facades\Validator;
@@ -145,8 +147,8 @@ class ShareableLinkController extends Controller
         $links = explode("|",$request->links);
 
         foreach($links as $link){
-            ShareableLink::whereId($link)->update(['user_id' => Auth::id() ]);
-            ShareableLink::whereId($link)->delete();
+            app(AuditTrail::class)->updateWhere(ShareableLink::whereId($link), ['user_id' => Auth::id() ]);
+            app(AuditTrail::class)->deleteWhere(ShareableLink::whereId($link));
         }
 
         return back()->with('success','Selected link(s) has been deleted!');
@@ -156,7 +158,7 @@ class ShareableLinkController extends Controller
     public function restore($id)
     {
         ShareableLink::withTrashed()->find($id)->update(['user_id' => Auth::id() ]);
-        ShareableLink::whereId($id)->restore();
+        app(AuditTrail::class)->restoreWhere(ShareableLink::whereId($id));
 
         return back()->with('success','Link has been restored!');
     }

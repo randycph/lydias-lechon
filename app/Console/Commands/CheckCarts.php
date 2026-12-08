@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\EcommerceModel\Cart;
 use App\Mail\CartReminderMail;
+use App\Services\AuditTrail;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Mail;
@@ -38,7 +39,38 @@ class CheckCarts extends Command
     
             if ($diffInDays >= 2) {
                 // Send reminder email with all their cart items
-                Mail::to($user->email)->send(new CartReminderMail($userCarts));
+                try {
+                    Mail::to($user->email)->send(new CartReminderMail($userCarts));
+                } catch (\Throwable $exception) {
+                    app(AuditTrail::class)->record(
+                        'cart_reminder_failed',
+                        'system failed to submit an abandoned cart reminder for user #' . $userId,
+                        [
+                            'subject_type' => get_class($user),
+                            'subject_id' => (string) $userId,
+                            'reference' => (string) $userId,
+                            'new_values' => json_encode([
+                                'error_type' => get_class($exception),
+                            ], JSON_INVALID_UTF8_SUBSTITUTE),
+                        ]
+                    );
+
+                    throw $exception;
+                }
+
+                app(AuditTrail::class)->record(
+                    'cart_reminder_submitted',
+                    'system submitted an abandoned cart reminder for user #' . $userId,
+                    [
+                        'subject_type' => get_class($user),
+                        'subject_id' => (string) $userId,
+                        'reference' => (string) $userId,
+                        'new_values' => json_encode([
+                            'cart_item_count' => $userCarts->count(),
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                    ]
+                );
+
                 $this->info('Reminder sent to ' . $user->email);
             } 
             
@@ -47,6 +79,24 @@ class CheckCarts extends Command
                 foreach ($userCarts as $cart) {
                     $cart->delete();
                 }
+
+                app(AuditTrail::class)->record(
+                    'abandoned_cart_cleaned',
+                    'system deleted abandoned cart items for user #' . $userId,
+                    [
+                        'subject_type' => get_class($user),
+                        'subject_id' => (string) $userId,
+                        'reference' => (string) $userId,
+                        'old_values' => json_encode([
+                            'cart_item_count' => $userCarts->count(),
+                            'cart_ids' => $userCarts->modelKeys(),
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                        'new_values' => json_encode([
+                            'cart_item_count' => 0,
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                    ]
+                );
+
                 $this->info('Deleted carts for user ID ' . $userId);
             }
         }

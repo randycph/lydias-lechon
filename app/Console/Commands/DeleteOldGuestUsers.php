@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use Illuminate\Console\Command;
 use App\Models\User;
 use App\EcommerceModel\SalesHeader;
+use App\Services\AuditTrail;
 use Carbon\Carbon;
 
 class DeleteOldGuestUsers extends Command
@@ -42,8 +43,26 @@ class DeleteOldGuestUsers extends Command
             }
 
             // If no successful order OR only abandoned/cancelled orders
-            $guest->delete();
-            $deleted++;
+            if ($guest->delete()) {
+                app(AuditTrail::class)->record(
+                    'guest_account_cleaned',
+                    'system deleted expired guest account #' . $guest->id,
+                    [
+                        'subject_type' => User::class,
+                        'subject_id' => (string) $guest->id,
+                        'reference' => (string) $guest->id,
+                        'old_values' => json_encode([
+                            'registration_type' => $guest->registration_type,
+                            'created_at' => optional($guest->created_at)->toDateTimeString(),
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                        'new_values' => json_encode([
+                            'deleted' => true,
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                    ]
+                );
+
+                $deleted++;
+            }
         }
 
         logger()->info("Deleted {$deleted} old guest users without successful orders.");

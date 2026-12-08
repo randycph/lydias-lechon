@@ -4,7 +4,7 @@ namespace App\Console\Commands;
 
 use Illuminate\Console\Command;
 use App\EcommerceModel\SalesHeader;
-use App\Models\ActivityLog;
+use App\Services\AuditTrail;
 use Illuminate\Support\Facades\Mail;
 use Carbon\Carbon;
 
@@ -122,7 +122,20 @@ class CheckUnpaidTransactions extends Command
                     continue;
                 }
                 
+                $previousStatus = $order->status;
                 $order->update(['status' => 'ABANDONED']);
+
+                app(AuditTrail::class)->record(
+                    'order_abandoned',
+                    'automatically marked transaction #' . $order->order_number . ' as abandoned after unpaid expiry',
+                    [
+                        'subject_type' => SalesHeader::class,
+                        'subject_id' => (string) $order->id,
+                        'reference' => (string) $order->order_number,
+                        'old_values' => json_encode(['status' => $previousStatus], JSON_INVALID_UTF8_SUBSTITUTE),
+                        'new_values' => json_encode(['status' => $order->status], JSON_INVALID_UTF8_SUBSTITUTE),
+                    ]
+                );
 
                 $email = $order->user?->email;
 
@@ -132,23 +145,6 @@ class CheckUnpaidTransactions extends Command
                     logger()->warning("Skipping cancellation email for order {$order->id}: invalid customer email.");
                 }
 
-                ActivityLog::create([
-                    'created_by'        => 1,
-                    'email'             => 'wsiprod.demo@gmail.com',
-                    'role'              => 'Super Admin',
-                    'activity_type'      => 'update',
-                    'dashboard_activity' => "abandoned order",
-                    'activity_desc'      => "updated the ecommerce_sales_headers status of {$order->id} from {$order->status} to 'ABANDONED",
-                    'activity_date'      => now()->format('Y-m-d H:i:s'),
-                    'db_table'           => 'ecommerce_sales_headers',
-                    'old_value'          => $order->status,
-                    'new_value'          => 'ABANDONED',
-                    'reference'          => $order->id,
-                    'subject_type'       => 'App\EcommerceModel\SalesHeader',
-                    'subject_id'         => $order->id,
-                    'ip_address'         => '',
-                    'session_id'         => null,
-                ]);
             } catch (\Throwable $th) {
                 logger()->error("Error processing order ID {$order->id}: " . $th->getMessage());
                 continue; // Continue with the next order even if there's an error

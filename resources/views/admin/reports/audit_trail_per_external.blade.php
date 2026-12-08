@@ -41,7 +41,7 @@
 
             <div class="row-sm">
                 <div class="col-md-12">
-                    <form action="{{route('admin.report.audit_trail_per_user')}}" method="get">
+                    <form action="{{route('admin.report.audit_trail_per_external')}}" method="get">
                       
                         @csrf
                         <div class="row row-sm">
@@ -75,7 +75,7 @@
                             <div class="col-md-3 filter-action mg-r-5">
                             
                                 <button type="submit" class="btn btn-sm btn-primary mg-t-7 mg-r-5">Generate</button>
-                                <a href="{{route('admin.report.sales')}}" class="btn btn-sm btn-info mg-t-7 mg-r-5">Reset</a>
+                                <a href="{{route('admin.report.audit_trail_per_external')}}" class="btn btn-sm btn-info mg-t-7 mg-r-5">Reset</a>
                             </div>
                         </div>
                         
@@ -158,7 +158,7 @@
         $('.select2-ajax').select2({
             placeholder: 'Select a user',
             ajax: {
-                url: '{{ route("ajax.search-users") }}',
+                url: '{{ route("ajax.search-external-users") }}',
                 dataType: 'json',
                 delay: 250,
                 data: function (params) {

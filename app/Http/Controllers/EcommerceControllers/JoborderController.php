@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\EcommerceControllers;
 
+use App\Services\AuditTrail;
+
 use App\Models\Permission;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
@@ -667,7 +669,7 @@ class JoborderController extends Controller
         $sales = SalesHeader::whereId($salesHeader->id)->first();
         $total_payments = SalesPayment::where('sales_header_id',$salesHeader->id)->where('status','PAID')->sum('amount');
         if($total_payments >= $sales->gross_amount){
-            $confirm_sales = SalesHeader::whereId($salesHeader->id)->update([
+            $confirm_sales = app(AuditTrail::class)->updateWhere(SalesHeader::whereId($salesHeader->id), [
                 'isConfirm' => 1,
                 'confirmed_by' => Auth::user()->name,
                 'confirm_remarks' => 'Auto confirm after payment completion',
@@ -679,6 +681,16 @@ class JoborderController extends Controller
                 $sh->assign_to_production_branch($sales, $request->pb);
             }
         }
+
+        app(AuditTrail::class)->record(
+            'job_order_created',
+            'created a job order for transaction #' . $salesHeader->order_number,
+            [
+                'subject_type' => SalesHeader::class,
+                'subject_id' => (string) $salesHeader->id,
+                'reference' => $salesHeader->order_number,
+            ]
+        );
 
         //$sms = new Sms();
         //$sms->send_sms($salesHeader->customer_contact_number, 'new_order', $salesHeader);
@@ -783,7 +795,7 @@ class JoborderController extends Controller
 
     public function delete_product(Request $request)
     {
-        SalesDetail::where('sales_header_id',$request->header_id)->where('product_id',$request->product_id)->delete();
+        app(AuditTrail::class)->deleteWhere(SalesDetail::where('sales_header_id',$request->header_id)->where('product_id',$request->product_id));
 
         return back()->with('success', __('standard.joborders.delete_product_success'));
     }
@@ -817,7 +829,7 @@ class JoborderController extends Controller
 
             foreach ($order_type as $key => $type) {
                 if($type == 'old'){
-                    SalesDetail::where('sales_header_id',$id)->where('product_id',$product_id[$key])->update([
+                    app(AuditTrail::class)->updateWhere(SalesDetail::where('sales_header_id',$id)->where('product_id',$product_id[$key]), [
                         'qty' => $order_qty[$key],
                         'paella_qty' => $paella_qty[$key]
                     ]);
@@ -897,8 +909,8 @@ class JoborderController extends Controller
         //dd($request);
         //SalesHeader::find($request->jo_id)->delete();
         //SalesDetail::where('sales_header_id',$request->jo_id)->delete();
-        $del_jo = JobOrder::whereId($request->jo_id)->delete();
-        ProductionOrder::where('joborder_id',$request->jo_id)->delete();
+        $del_jo = app(AuditTrail::class)->deleteWhere(JobOrder::whereId($request->jo_id));
+        app(AuditTrail::class)->deleteWhere(ProductionOrder::where('joborder_id',$request->jo_id));
         return back()->with('success', __('standard.joborders.delete_success'));
     }
 
@@ -928,7 +940,7 @@ class JoborderController extends Controller
     {
         
         $prodstore  = Branch::find($request->branch_id);
-        $jo = JobOrder::whereId($request->jo_id)->update([
+        $jo = app(AuditTrail::class)->updateWhere(JobOrder::whereId($request->jo_id), [
             'date_needed' => $request->date_needed.' '.$request->time_needed,
             'customer_address' => $prodstore->name,
             'customer_delivery_adress' => $prodstore->address,
@@ -939,7 +951,7 @@ class JoborderController extends Controller
             'remarks' => $request->remarks
         ]);
 
-        ProductionOrder::whereId($request->po_id)->update([
+        app(AuditTrail::class)->updateWhere(ProductionOrder::whereId($request->po_id), [
             'branch_id' => $request->prodbranch_id,
             'delivery_date' => $request->production_date.' '.$request->production_time
         ]);
@@ -1098,11 +1110,48 @@ class JoborderController extends Controller
 
         try {
             Excel::import(new JobOrdersImport, $request->file('file'));
+
+            app(AuditTrail::class)->record(
+                'job_order_import_processed',
+                'processed a job order import file',
+                [
+                    'reference' => 'job order import',
+                    'new_values' => json_encode([
+                        'result' => 'success',
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+
             return back()->with('success', 'Job Orders imported successfully.');
         } catch (ValidationException $e) {
+            $errorCount = array_sum(array_map('count', $e->errors()));
+            app(AuditTrail::class)->record(
+                'job_order_import_failed',
+                'job order import failed validation',
+                [
+                    'reference' => 'job order import',
+                    'new_values' => json_encode([
+                        'result' => 'validation_failed',
+                        'error_count' => $errorCount,
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+
             return back()->withErrors($e->errors())->withInput();
         } catch (\Exception $e) {
             logger($e);
+            app(AuditTrail::class)->record(
+                'job_order_import_failed',
+                'job order import failed',
+                [
+                    'reference' => 'job order import',
+                    'new_values' => json_encode([
+                        'result' => 'failed',
+                        'error_type' => class_basename($e),
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+
             return back()->withErrors(['import_error' => $e->getMessage()])->withInput();
         }
     }

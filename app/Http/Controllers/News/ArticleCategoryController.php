@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\News;
 
+use App\Services\AuditTrail;
+
 use App\Helpers\ListingHelper;
 use App\Helpers\ModelHelper;
 use App\Http\Controllers\Controller;
@@ -175,8 +177,8 @@ class ArticleCategoryController extends Controller
         $pages = explode("|",$request->pages);
 
         foreach($pages as $page){
-            ArticleCategory::whereId($page)->update(['user_id' => auth()->user()->id ]);
-            ArticleCategory::whereId($page)->delete();
+            app(AuditTrail::class)->updateWhere(ArticleCategory::whereId($page), ['user_id' => auth()->user()->id ]);
+            app(AuditTrail::class)->deleteWhere(ArticleCategory::whereId($page));
         }
 
         return back()->with('success', __('standard.news.category.delete_success'));
@@ -184,7 +186,7 @@ class ArticleCategoryController extends Controller
 
     public function restore($id){
         ArticleCategory::withTrashed()->find($id)->update(['user_id' => auth()->user()->id ]);
-        ArticleCategory::whereId($id)->restore();
+        app(AuditTrail::class)->restoreWhere(ArticleCategory::whereId($id));
 
         return back()->with('success', __('standard.news.category.restore_success'));
 

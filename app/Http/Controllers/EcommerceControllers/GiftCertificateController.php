@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\EcommerceControllers;
 
+use App\Services\AuditTrail;
+
 use App\Http\Requests\GiftCertificateRequest;
 use App\Models\Permission;
 use Illuminate\Http\Request;
@@ -64,6 +66,17 @@ class GiftCertificateController extends Controller
         //$data='';
         $validate = $this->validate_upload($request->file('uploaded_file'));
         if ($validate['errors'] > 0) {
+            app(AuditTrail::class)->record(
+                'gift_certificate_import_rejected',
+                'rejected a gift certificate import file',
+                [
+                    'subject_type' => GiftCertificate::class,
+                    'new_values' => json_encode([
+                        'validation_error_count' => $validate['errors'],
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+
             return back()->with('error', $validate['remark']);
         }
 
@@ -83,6 +96,15 @@ class GiftCertificateController extends Controller
             }
         }
         fclose($file);
+
+        app(AuditTrail::class)->record('gift_certificate_imported',
+            'imported ' . max(0, $x - 1) . ' gift certificates',
+            [
+                'subject_type' => GiftCertificate::class,
+                'new_values' => json_encode(['imported_count' => max(0, $x - 1)]),
+            ]
+        );
+
         return back()->with('success', 'Successfully added new codes');
     }
 
@@ -141,6 +163,14 @@ class GiftCertificateController extends Controller
             }
             fclose($file);
         };
+        app(AuditTrail::class)->record('gift_certificate_export_requested',
+            'requested a gift certificate CSV export',
+            [
+                'subject_type' => GiftCertificate::class,
+                'new_values' => json_encode(['record_count' => $gc->count()]),
+            ]
+        );
+
         return Response::stream($callback, 200, $headers);
     }
 
@@ -232,7 +262,7 @@ class GiftCertificateController extends Controller
         if ($ids) {
 
             foreach ($ids as $id) {
-                GiftCertificate::where('id', $id)->where('status', 'Unused')->update([
+                app(AuditTrail::class)->updateWhere(GiftCertificate::where('id', $id)->where('status', 'Unused'), [
                     'status'  => 'Used',
                     'sales_header_id'  => $sale->id,
                     'claimed_at'  => now(),
@@ -272,8 +302,8 @@ class GiftCertificateController extends Controller
         $giftcertificate = explode("|", $request->pages);
 
         foreach ($giftcertificate as $gc) {
-            GiftCertificate::whereId($gc)->update(['user_id' => Auth::id()]);
-            GiftCertificate::whereId($gc)->delete();
+            app(AuditTrail::class)->updateWhere(GiftCertificate::whereId($gc), ['user_id' => Auth::id()]);
+            app(AuditTrail::class)->deleteWhere(GiftCertificate::whereId($gc));
         }
 
         return back()->with('success', 'Successfully deleted gift certificate(s)!');
@@ -282,7 +312,7 @@ class GiftCertificateController extends Controller
     public function restore($id)
     {
         GiftCertificate::withTrashed()->find($id)->update(['user_id' => Auth::id()]);
-        GiftCertificate::whereId($id)->restore();
+        app(AuditTrail::class)->restoreWhere(GiftCertificate::whereId($id));
 
         return back()->with('success', 'Successfully restored gift certificate!');
     }

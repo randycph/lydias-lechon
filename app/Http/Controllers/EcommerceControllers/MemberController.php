@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\EcommerceControllers;
 
+use App\Services\AuditTrail;
+
 use App\EcommerceModel\Member;
 use App\Helpers\ListingHelper;
 use App\Http\Controllers\Controller;
@@ -90,7 +92,7 @@ class MemberController extends Controller
 
     public function update_code(Request $request)
     {
-        $members = Member::whereId($request->member_id)->update([
+        $members = app(AuditTrail::class)->updateWhere(Member::whereId($request->member_id), [
             'code' => $request->member_code
         ]);
         // dd($members);

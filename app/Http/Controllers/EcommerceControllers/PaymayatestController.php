@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\EcommerceControllers;
 
+use App\Services\AuditTrail;
+
 use App\EcommerceModel\CouponCart;
 use App\Models\Permission;
 use Illuminate\Http\Request;
@@ -9,7 +11,6 @@ use App\Http\Controllers\Controller;
 use App\EcommerceModel\SalesHeader;
 use App\EcommerceModel\SalesDetail;
 use App\EcommerceModel\SalesPayment;
-use App\Models\ActivityLog;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Redirect;
@@ -46,6 +47,9 @@ class PaymayatestController extends Controller
     {
         $salesPayment = SalesPayment::findOrFail($id);
         $salesHeader  = $salesPayment->sales;
+        $transactionReference = optional($salesHeader)->order_number
+            ?: optional($salesHeader)->id
+            ?: $salesPayment->sales_header_id;
 
         // Already paid? Do nothing (idempotent)
         if ($salesPayment->status === 'PAID') {
@@ -61,15 +65,27 @@ class PaymayatestController extends Controller
                 ->get($this->paymaya_url() . '/' . $salesPayment->receipt_number);
 
             if (!$res->successful()) {
-                logger('PAYMAYA CHECK FAILED', [
-                    'status' => $res->status(),
-                    'body'   => $res->body(),
-                ]);
+                app(AuditTrail::class)->record(
+                    'payment_provider_lookup_failed',
+                    'Paymaya test API lookup failed for payment #' . $salesPayment->id,
+                    [
+                        'actor_id' => null,
+                        'actor_name' => 'Paymaya test API (TLS verification disabled)',
+                        'session_owner_id' => null,
+                        'subject_type' => SalesPayment::class,
+                        'subject_id' => (string) $salesPayment->id,
+                        'reference' => (string) $transactionReference,
+                        'response_status' => $res->status(),
+                        'old_values' => json_encode([
+                            'amount' => $salesPayment->amount,
+                            'status' => $salesPayment->status,
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                    ]
+                );
                 return false;
             }
 
             $data = $res->json();
-            logger('PAYMAYA CHECK RESPONSE', $data);
 
             /**
              * FFICIAL SUCCESS CONDITIONS
@@ -78,6 +94,29 @@ class PaymayatestController extends Controller
                 ($data['status'] ?? null) !== 'COMPLETED' ||
                 ($data['paymentStatus'] ?? null) !== 'PAYMENT_SUCCESS'
             ) {
+                app(AuditTrail::class)->record(
+                    'payment_provider_result',
+                    'Paymaya test API reported a non-success result for transaction #'
+                        . $transactionReference,
+                    [
+                        'actor_id' => null,
+                        'actor_name' => 'Paymaya test API (TLS verification disabled)',
+                        'session_owner_id' => null,
+                        'subject_type' => SalesPayment::class,
+                        'subject_id' => (string) $salesPayment->id,
+                        'reference' => (string) $transactionReference,
+                        'old_values' => json_encode([
+                            'amount' => $salesPayment->amount,
+                            'status' => $salesPayment->status,
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                        'new_values' => json_encode([
+                            'provider_status' => $data['status'] ?? null,
+                            'provider_payment_status' => $data['paymentStatus'] ?? null,
+                            'local_payment_updated' => false,
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                    ]
+                );
+
                 return false;
             }
 
@@ -87,6 +126,11 @@ class PaymayatestController extends Controller
             $paidAmount = (float)
                 $data['paymentDetails']['responses']['efs']['amount']['total']['value'];
 
+            $oldPaymentValues = [
+                'amount' => $salesPayment->amount,
+                'status' => $salesPayment->status,
+            ];
+
             // =========================
             // UPDATE PAYMENT RECORD
             // =========================
@@ -94,6 +138,25 @@ class PaymayatestController extends Controller
                 'amount' => $paidAmount,
                 'status' => 'PAID',
             ]);
+
+            app(AuditTrail::class)->record(
+                'payment_provider_result',
+                'Paymaya test API reported successful payment for transaction #'
+                    . $transactionReference,
+                [
+                    'actor_id' => null,
+                    'actor_name' => 'Paymaya test API (TLS verification disabled)',
+                    'session_owner_id' => null,
+                    'subject_type' => SalesPayment::class,
+                    'subject_id' => (string) $salesPayment->id,
+                    'reference' => (string) $transactionReference,
+                    'old_values' => json_encode($oldPaymentValues, JSON_INVALID_UTF8_SUBSTITUTE),
+                    'new_values' => json_encode([
+                        'amount' => $paidAmount,
+                        'status' => 'PAID',
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
 
             // =========================
             // CONFIRM MAIN SALES
@@ -107,7 +170,7 @@ class PaymayatestController extends Controller
             ]);
 
             if ($salesHeader->delivery_status == 'Waiting for Payment' || $salesHeader->delivery_status == '' || is_null($salesHeader->delivery_status)) {
-                SalesHeader::whereId($salesHeader->id)->update(['delivery_status' => 'Processing Stock']);
+                app(AuditTrail::class)->updateWhere(SalesHeader::whereId($salesHeader->id), ['delivery_status' => 'Processing Stock']);
             }
 
             // =========================
@@ -124,7 +187,7 @@ class PaymayatestController extends Controller
                 ]);
 
                 if ($sub->delivery_status == 'Waiting for Payment' || $sub->delivery_status == '' || is_null($sub->delivery_status)) {
-                    SalesHeader::whereId($sub->id)->update(['delivery_status' => 'Processing Stock']);
+                    app(AuditTrail::class)->updateWhere(SalesHeader::whereId($sub->id), ['delivery_status' => 'Processing Stock']);
                 }
 
                 $sub->assign_to_production_branch($sub, 1);
@@ -135,16 +198,30 @@ class PaymayatestController extends Controller
 
             // Mark coupon as used
             if ($salesHeader->discount_amount > 0) {
-                CouponCart::where('sales_header_id', $salesHeader->id)
-                    ->update(['status' => 1]);
+                app(AuditTrail::class)->updateWhere(
+                    CouponCart::where('sales_header_id', $salesHeader->id),
+                    ['status' => 1]
+                );
             }
 
             return true;
 
         } catch (\Throwable $th) {
-            logger('PAYMAYA CHECK ERROR', [
-                'error' => $th->getMessage(),
-            ]);
+            app(AuditTrail::class)->record(
+                'payment_provider_lookup_failed',
+                'Paymaya test API lookup raised an error for payment #' . $salesPayment->id,
+                [
+                    'actor_id' => null,
+                    'actor_name' => 'Paymaya test API (TLS verification disabled)',
+                    'session_owner_id' => null,
+                    'subject_type' => SalesPayment::class,
+                    'subject_id' => (string) $salesPayment->id,
+                    'reference' => (string) $transactionReference,
+                    'new_values' => json_encode([
+                        'error_type' => get_class($th),
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
             return false;
         }
     }
@@ -159,48 +236,32 @@ class PaymayatestController extends Controller
     }
 
     public function failure(){
-        ActivityLog::create([
-            'created_by'         => auth()->id() ?? null,
-            'activity_type'      => 'create',
-            'dashboard_activity' => "Paymaya Payment Failed",
-            'activity_desc'      => "Paymaya payment failed for Sales Payment ID ".$_GET['id'],
-            'activity_date'      => now()->format('Y-m-d H:i:s'),
-            'db_table'           => 'SalesPayments',
-            'reference'          => $_GET['id'],
-            'subject_type'       => 'SalesPayments',
-            'subject_id'         => $_GET['id'],
-            'ip_address'         => request()->ip(),
-        ]);
-        $update = SalesPayment::whereId($_GET['id'])->update([
+        $update = app(AuditTrail::class)->updateWhere(SalesPayment::whereId($_GET['id']), [
             'status' => 'CANCELLED'
         ]);
         // $delete = SalesPayment::whereId($_GET['id'])->delete();
      
         $order = SalesPayment::whereId($_GET['id'])->withTrashed()->first();
+        if ($order) {
+            app(AuditTrail::class)->recordPaymentSignal($order, 'failure return');
+        }
+
         if(Auth::guest())
             return redirect()->route('confirmation',['id' => $order->sales->HashOrderNumber, 'order_cancelled' => 'cancelled', 'order_no' => $order->sales->order_number]);
         else
             return redirect()->route('order-history',['order_cancelled' => 'cancelled', 'order_no' => $order->sales->order_number]);
     }
     public function cancel(){
-        ActivityLog::create([
-            'created_by'         => auth()->id() ?? null,
-            'activity_type'      => 'create',
-            'dashboard_activity' => "Paymaya Payment Cancelled",
-            'activity_desc'      => "Paymaya payment cancelled for Sales Payment ID ".$_GET['id'],
-            'activity_date'      => now()->format('Y-m-d H:i:s'),
-            'db_table'           => 'SalesPayments',
-            'reference'          => $_GET['id'],
-            'subject_type'       => 'SalesPayments',
-            'subject_id'         => $_GET['id'],
-            'ip_address'         => request()->ip(),
-        ]);
-        $update = SalesPayment::whereId($_GET['id'])->update([
+        $update = app(AuditTrail::class)->updateWhere(SalesPayment::whereId($_GET['id']), [
             'status' => 'CANCELLED'
         ]);
         // $delete = SalesPayment::whereId($_GET['id'])->delete();
         
         $order = SalesPayment::whereId($_GET['id'])->withTrashed()->first();
+        if ($order) {
+            app(AuditTrail::class)->recordPaymentSignal($order, 'cancellation return');
+        }
+
         if(Auth::guest())
             return redirect()->route('confirmation',['id' => $order->sales->HashOrderNumber, 'order_cancelled' => 'cancelled', 'order_no' => $order->sales->order_number]);
         else
@@ -218,7 +279,7 @@ class PaymayatestController extends Controller
                 }
                 else{
                     if($payment->status <> 'PAID'){
-                        $update_payment = SalesPayment::where('receipt_number',$request->id)->update([
+                        $update_payment = app(AuditTrail::class)->updateWhere(SalesPayment::where('receipt_number', $request->id), [
                             'amount' => $request->amount,
                             'status' => 'PAID'
                         ]);
@@ -231,7 +292,7 @@ class PaymayatestController extends Controller
                             $sale->save();
 
                             if ($sale->delivery_status == 'Waiting for Payment' || $sale->delivery_status == '' || is_null($sale->delivery_status)) {
-                                SalesHeader::whereId($sale->id)->update(['delivery_status' => 'Processing Stock']);
+                                app(AuditTrail::class)->updateWhere(SalesHeader::whereId($sale->id), ['delivery_status' => 'Processing Stock']);
                             }
                         }
                         return response('Ok', 200);   
@@ -246,16 +307,20 @@ class PaymayatestController extends Controller
     }
 
     public function failure_wh(Request $request){
-        $update = SalesPayment::where('receipt_number',$request->id)->update([
+        $update = app(AuditTrail::class)->updateWhere(SalesPayment::where('receipt_number', $request->id), [
             'status' => 'CANCELLED'
         ]);
         // $update = SalesPayment::where('receipt_number',$request->id)->delete();
-        
+
+        foreach (SalesPayment::where('receipt_number', $request->id)->get() as $payment) {
+            app(AuditTrail::class)->recordPaymentSignal($payment, 'failure webhook');
+        }
+
         return response('Ok', 200);  
     }
 
     public function expired_wh(Request $request){
-        // $update = SalesPayment::where('receipt_number',$request->id)->update([
+        // $update = app(AuditTrail::class)->updateWhere(SalesPayment::where('receipt_number', $request->id), [
         //     'status' => 'CANCELLED'
         // ]);
         // $update = SalesPayment::where('receipt_number',$request->id)->delete();
@@ -276,6 +341,9 @@ class PaymayatestController extends Controller
 
     public function pay(Request $request)
     {        
+        $sales = null;
+        $payment = null;
+
         try {
             $sales = SalesHeader::with('items')->where('id', $request->sales_header_id)->first();
 
@@ -297,13 +365,53 @@ class PaymayatestController extends Controller
 
             $checkoutId = $this->get_checkoutId($request, $payment);
 
+            if (!is_array($checkoutId)
+                || empty($checkoutId['checkoutId'])
+                || empty($checkoutId['redirectUrl'])) {
+                throw new \RuntimeException('Paymaya did not return a checkout URL.');
+            }
+
             $update_payment = $payment->update([
                 'receipt_number' => $checkoutId['checkoutId']
             ]);
+
+            app(AuditTrail::class)->record(
+                'payment_started',
+                'started Paymaya test payment for transaction #' . $sales->order_number,
+                [
+                    'subject_type' => SalesPayment::class,
+                    'subject_id' => (string) $payment->id,
+                    'reference' => (string) $sales->order_number,
+                    'new_values' => json_encode([
+                        'payment_type' => 'Paymaya',
+                        'amount' => $payment->amount,
+                        'status' => 'PENDING',
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
             
             return Redirect::to($checkoutId['redirectUrl']);
         } catch (\Throwable $th) {
             logger('PAYMAYA ERROR:', ['error' => $th->getMessage()]);
+
+            if ($payment instanceof SalesPayment && $sales) {
+                app(AuditTrail::class)->record(
+                    'payment_handoff_failed',
+                    'could not start Paymaya test checkout for transaction #' . $sales->order_number,
+                    [
+                        'subject_type' => SalesPayment::class,
+                        'subject_id' => (string) $payment->id,
+                        'reference' => (string) $sales->order_number,
+                        'new_values' => json_encode([
+                            'payment_type' => 'Paymaya',
+                            'amount' => $payment->amount,
+                            'status' => $payment->status,
+                            'failure_stage' => 'provider_checkout',
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                    ]
+                );
+            }
+
             return Redirect::back()->withErrors(['error' => 'An error occurred while processing your payment. Please try again later.']);
         }
     }

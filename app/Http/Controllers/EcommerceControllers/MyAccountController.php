@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\EcommerceControllers;
 
+use App\Services\AuditTrail;
+
 use App\EcommerceModel\Cart;
 use App\EcommerceModel\SalesHeader;
 use App\Models\Page;
@@ -38,8 +40,21 @@ class MyAccountController extends Controller
 
         $email_act = Mail::to(Auth::user()->email)->send(new ManualOrderCancelledMail($salesHeader));
 
+        $previousStatus = $salesHeader->status;
         $salesHeader->status = 'CANCELLED';
         $salesHeader->save();
+
+        app(AuditTrail::class)->record(
+            'order_cancelled',
+            'cancelled order #' . $salesHeader->order_number,
+            [
+                'subject_type' => SalesHeader::class,
+                'subject_id' => (string) $salesHeader->id,
+                'reference' => (string) $salesHeader->order_number,
+                'old_values' => json_encode(['status' => $previousStatus], JSON_INVALID_UTF8_SUBSTITUTE),
+                'new_values' => json_encode(['status' => 'CANCELLED'], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
 
         return back()->with('success_cancelled',"Your order has been successfully cancelled");
     }
@@ -60,14 +75,14 @@ class MyAccountController extends Controller
     public function update_personal_info(Request $request)
     {   
         if($request->is_org==1){
-            $user_add = User::whereId(Auth::id())->update([
+            $user_add = app(AuditTrail::class)->updateWhere(User::whereId(Auth::id()), [
                 'organization' => $request->organization,
                 'birthday' => $request->birthday,
                 'contact_person' => $request->contact_person
             ]);
         }
         else{
-            $user_add = User::whereId(Auth::id())->update([
+            $user_add = app(AuditTrail::class)->updateWhere(User::whereId(Auth::id()), [
                 'firstname' => $request->firstname,
                 'lastname' => $request->lastname,
                 'birthday' => $request->birthday
@@ -79,7 +94,7 @@ class MyAccountController extends Controller
     public function update_contact_info(Request $request)
     {
         $route = route('my-account.manage-account').'?tab=contact-information';
-        $user_add = User::whereId(Auth::id())->update([
+        $user_add = app(AuditTrail::class)->updateWhere(User::whereId(Auth::id()), [
             'contact_tel' => $request->tel,
             'contact_mobile' => $request->mobile,
             'contact_fax' => $request->fax,
@@ -91,7 +106,7 @@ class MyAccountController extends Controller
     public function update_address_info(Request $request)
     {
         $route = route('my-account.manage-account').'?tab=tab=my-address';
-        $user_add = User::whereId(Auth::id())->update([
+        $user_add = app(AuditTrail::class)->updateWhere(User::whereId(Auth::id()), [
             'address_street' => $request->address_delivery_street,
             'address_city' => $request->address_delivery_city,
             'address_region' => $request->address_delivery_province,
@@ -123,6 +138,16 @@ class MyAccountController extends Controller
             $user = Auth::user();
             $user->password = Hash::make($request->password);
             $user->save();
+
+        app(AuditTrail::class)->record(
+            'customer_password_changed',
+            'changed account password',
+            [
+                'subject_type' => User::class,
+                'subject_id' => (string) $user->id,
+                'reference' => (string) $user->id,
+            ]
+        );
         
             return back()->with('success', 'Your password has been changed successfully.');
         } catch (\Throwable $th) {
@@ -175,6 +200,16 @@ class MyAccountController extends Controller
         session()->put('edit_sales_header_id', $salesHeader->id);
         session()->put('old_sales_header_id', $salesHeader->id);
         session()->save();
+
+        app(AuditTrail::class)->record(
+            'order_edit_started',
+            'started editing order #' . $salesHeader->order_number,
+            [
+                'subject_type' => SalesHeader::class,
+                'subject_id' => (string) $salesHeader->id,
+                'reference' => (string) $salesHeader->order_number,
+            ]
+        );
 
         return redirect()->route('page', ['slug' => 'menu'])->with('success_edit', 'Your order has been successfully edited. Please review your cart.');
     }

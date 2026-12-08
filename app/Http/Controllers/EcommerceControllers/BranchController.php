@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\EcommerceControllers;
 
+use App\Services\AuditTrail;
+
 use App\Models\Permission;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
@@ -133,10 +135,39 @@ class BranchController extends Controller
                 ->unique(fn ($b) => $b['type'].'|'.$b['number'].'|'.$b['name'])
                 ->values();
 
+            $previousNumbers = $branch->numbers->map(function ($number) {
+                return [
+                    'type' => $number->type,
+                    'number' => $number->number,
+                    'name' => $number->name,
+                ];
+            })->values()->all();
+            $newNumbers = $incoming->map(function ($number) {
+                return [
+                    'type' => $number['type'],
+                    'number' => $number['number'],
+                    'name' => $number['name'],
+                ];
+            })->values()->all();
+
             $branch->numbers()->delete();
 
             if ($incoming->isNotEmpty()) {
                 $branch->numbers()->insert($incoming->all());
+            }
+
+            if ($previousNumbers !== $newNumbers) {
+                app(AuditTrail::class)->record(
+                    'branch_numbers_updated',
+                    'updated contact numbers for branch ' . $branch->name,
+                    [
+                        'subject_type' => Branch::class,
+                        'subject_id' => (string) $branch->id,
+                        'reference' => (string) $branch->id,
+                        'old_values' => json_encode($previousNumbers, JSON_INVALID_UTF8_SUBSTITUTE),
+                        'new_values' => json_encode($newNumbers, JSON_INVALID_UTF8_SUBSTITUTE),
+                    ]
+                );
             }
         });
 
@@ -163,8 +194,8 @@ class BranchController extends Controller
         $branches = explode("|",$request->pages);
 
         foreach($branches as $branch){
-            Branch::whereId($branch)->update(['user_id' => Auth::id() ]);
-            Branch::whereId($branch)->delete();
+            app(AuditTrail::class)->updateWhere(Branch::whereId($branch), ['user_id' => Auth::id() ]);
+            app(AuditTrail::class)->deleteWhere(Branch::whereId($branch));
         }
 
         return back()->with('success','Successfully deleted branch!');
@@ -173,7 +204,7 @@ class BranchController extends Controller
     public function restore($id)
     {
         Branch::withTrashed()->find($id)->update(['user_id' => Auth::id() ]);
-        Branch::whereId($id)->restore();
+        app(AuditTrail::class)->restoreWhere(Branch::whereId($id));
 
         return back()->with('success','Successfully restored branch!');
     }

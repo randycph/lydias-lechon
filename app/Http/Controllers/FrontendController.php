@@ -10,6 +10,7 @@ use App\EcommerceModel\DeliveryStatus;
 use App\EcommerceModel\GiftCertificate;
 use App\EcommerceModel\SalesDetail;
 use App\EcommerceModel\SalesHeader;
+use App\Services\AuditTrail;
 use App\EcommerceModel\SalesPayment;
 use App\Http\Requests\ArticlePaginationRequest;
 use App\Mail\WelcomeEmail;
@@ -1847,6 +1848,16 @@ $sales = SalesHeader::where('user_id', Auth::id())
             }
 
             Auth::login($user);
+
+            app(AuditTrail::class)->record(
+                'customer_account_created',
+                'created a customer account',
+                [
+                    'subject_type' => User::class,
+                    'subject_id' => (string) $user->id,
+                    'reference' => (string) $user->id,
+                ]
+            );
             
             try {
                 Mail::to($user->email)->send(new WelcomeEmail($user));
@@ -1904,6 +1915,16 @@ $sales = SalesHeader::where('user_id', Auth::id())
         }
         $user->update($validated);
 
+        app(AuditTrail::class)->record(
+            'customer_profile_updated',
+            'updated personal account information',
+            [
+                'subject_type' => User::class,
+                'subject_id' => (string) $user->id,
+                'reference' => (string) $user->id,
+            ]
+        );
+
         return redirect(route('my-account'))->with('success', 'Personal information updated successfully!');
     }
 
@@ -1937,6 +1958,16 @@ $sales = SalesHeader::where('user_id', Auth::id())
 
         $user = Auth::user();
         $user->update($validated);
+
+        app(AuditTrail::class)->record(
+            'customer_address_updated',
+            'updated delivery address',
+            [
+                'subject_type' => User::class,
+                'subject_id' => (string) $user->id,
+                'reference' => (string) $user->id,
+            ]
+        );
 
         return redirect(route('my-account'))->with('success', 'Delivery address updated successfully!');
     }

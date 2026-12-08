@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\EcommerceControllers;
 
+use App\Services\AuditTrail;
+
 use App\EcommerceModel\DeliveryRate;
 use Illuminate\Http\Request;
 use App\Helpers\ListingHelper;
@@ -90,7 +92,7 @@ class DeliveryRateController extends Controller
 
     public function destroy($id)
     {
-        $delete = DeliveryRate::whereId($id)->delete();
+        $delete = app(AuditTrail::class)->deleteWhere(DeliveryRate::whereId($id));
 
         return back()->with('success','Successfully Deleted Record');
     }
@@ -110,8 +112,8 @@ class DeliveryRateController extends Controller
         $address = explode("|",$request->pages);
 
         foreach($address as $add){
-            DeliveryRate::whereId($add)->update(['user_id' => Auth::id() ]);
-            DeliveryRate::whereId($add)->delete();
+            app(AuditTrail::class)->updateWhere(DeliveryRate::whereId($add), ['user_id' => Auth::id() ]);
+            app(AuditTrail::class)->deleteWhere(DeliveryRate::whereId($add));
         }
 
         return back()->with('success','Successfully deleted delivery rate(s)!');
@@ -120,7 +122,7 @@ class DeliveryRateController extends Controller
     public function restore($id)
     {
         DeliveryRate::withTrashed()->find($id)->update(['user_id' => Auth::id() ]);
-        DeliveryRate::whereId($id)->restore();
+        app(AuditTrail::class)->restoreWhere(DeliveryRate::whereId($id));
 
         return back()->with('success','Successfully restored delivery rate!');
     }
