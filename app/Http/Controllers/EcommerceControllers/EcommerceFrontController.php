@@ -7,6 +7,7 @@ use App\Helpers\Webfocus\Setting;
 use App\Mail\UpdatePasswordMail;
 use App\Models\Page;
 use App\Models\User;
+use App\Services\AuditTrail;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
 use Illuminate\Support\Facades\Validator;
@@ -178,13 +179,50 @@ class EcommerceFrontController extends Controller
 
         $user = User::where('email', $request->email)->first();
 
-        $user->send_reset_password_email();
+        try {
+            $user->send_reset_password_email();
+        } catch (\Throwable $exception) {
+            app(AuditTrail::class)->record(
+                'customer_password_reset_email_failed',
+                'failed to submit a password reset email for user #' . $user->id,
+                [
+                    'subject_type' => User::class,
+                    'subject_id' => (string) $user->id,
+                    'reference' => (string) $user->id,
+                    'new_values' => json_encode([
+                        'error_type' => get_class($exception),
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+
+            throw $exception;
+        }
 
         if (\Mail::failures()) {
+            app(AuditTrail::class)->record(
+                'customer_password_reset_email_failed',
+                'failed to submit a password reset email for user #' . $user->id,
+                [
+                    'subject_type' => User::class,
+                    'subject_id' => (string) $user->id,
+                    'reference' => (string) $user->id,
+                ]
+            );
+
             return back()
                 ->withInput($request->only('email'))
                 ->withErrors(['email' => trans('passwords.user')]);
         }
+
+        app(AuditTrail::class)->record(
+            'customer_password_reset_email_submitted',
+            'submitted a password reset email for user #' . $user->id,
+            [
+                'subject_type' => User::class,
+                'subject_id' => (string) $user->id,
+                'reference' => (string) $user->id,
+            ]
+        );
 
         return back()->with('status', trans('passwords.sent'));
     }

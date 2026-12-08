@@ -16,14 +16,14 @@ This checklist records code coverage for the public storefront paths reviewed so
 - IPAY completion and cancellation returns receive explicit events. The return routes do not validate a signed provider response, so their events are labeled unverified even though the existing handler changes the payment status.
 - Customer order cancellation receives a named event and preserves the actual prior and resulting status. Related model changes remain available for before-and-after review.
 - Both wired customer registration flows create named account events. Signed-in profile, contact, address, and password changes have readable action events alongside the redacted model diffs; initiating an order edit is also named.
-- Password reset link submissions and completed password resets receive separate events. Reset events identify the account but never record the password or reset token.
+- Password reset link submissions on the active `/forgot-password` and `/lydia-forgot-password` routes record submitted or failed outcomes linked to the account; completed password resets receive a separate event. Reset events identify the account but never record the email address, password, or reset token.
 
 ## Still to review
 
 - Walk the remaining public routes and page-specific JavaScript controls, including custom AJAX, cart quantity controls, checkout validation and recovery.
 - Verify provider callback signatures, reconcile Paynamics order and payment status fields, and check external payment outcomes in a controlled provider test later.
 - Review the `webhook_receive` route contract with the payment provider. Until its payload and signature contract are confirmed, the endpoint records an unavailable callback with field names only and returns HTTP 501 without changing payment data.
-- Review the legacy `/forgot-password` customer route: its controller currently returns without sending a reset link. The wired `/lydia-forgot-password` flow is tracked.
+- The legacy customer controller's no-op forgot-password handler is shadowed by the later active `POST /forgot-password` route to `EcommerceFrontController::sendResetLinkEmail`; route-list inspection confirms the active route. The reset email submission now has explicit audit outcomes.
 - Review post-order edit completion, since its item replacement is represented through model diffs and the final order update event, but has not been exercised through the full storefront flow.
 - Review route-rendered views outside the two instrumented layouts; older or standalone views may only have server request and model-event coverage.
 - Perform the browser and provider verification later, as requested. Current interaction logging is best effort; server-side business events remain the source of truth for completed operations.
