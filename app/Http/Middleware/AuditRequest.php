@@ -11,6 +11,9 @@ class AuditRequest
 {
     public function handle(Request $request, Closure $next)
     {
+        $actorBeforeRequest = auth()->id();
+        $actorNameBeforeRequest = auth()->user()?->name;
+
         if ($request->hasSession() && !$request->session()->has('audit_journey_id')) {
             $request->session()->put('audit_journey_id', (string) Str::uuid());
         }
@@ -42,6 +45,37 @@ class AuditRequest
             ]);
 
             throw $exception;
+        }
+
+        $authenticatedUser = auth()->user();
+        if (!$actorBeforeRequest && $authenticatedUser) {
+            app(AuditTrail::class)->claimCurrentJourney();
+            app(AuditTrail::class)->record(
+                'actor_authenticated',
+                'authenticated as ' . ($authenticatedUser->name ?: $authenticatedUser->email),
+                [
+                    'subject_type' => \App\Models\User::class,
+                    'subject_id' => (string) $authenticatedUser->getAuthIdentifier(),
+                    'reference' => (string) $authenticatedUser->getAuthIdentifier(),
+                ]
+            );
+        }
+
+        $rotateAuditJourney = false;
+        if ($actorBeforeRequest && !$authenticatedUser) {
+            app(AuditTrail::class)->record(
+                'actor_signed_out',
+                'signed out from the account',
+                [
+                    'actor_id' => $actorBeforeRequest,
+                    'actor_name' => $actorNameBeforeRequest ?: 'User #' . $actorBeforeRequest,
+                    'session_owner_id' => $actorBeforeRequest,
+                    'subject_type' => \App\Models\User::class,
+                    'subject_id' => (string) $actorBeforeRequest,
+                    'reference' => (string) $actorBeforeRequest,
+                ]
+            );
+            $rotateAuditJourney = true;
         }
 
         if ($trackGuestCart) {
@@ -98,6 +132,10 @@ class AuditRequest
             }
 
             app(AuditTrail::class)->record($isPage ? 'page_visit' : 'request', $description, $data);
+        }
+
+        if ($rotateAuditJourney && $request->hasSession()) {
+            $request->session()->put('audit_journey_id', (string) Str::uuid());
         }
 
         return $response;

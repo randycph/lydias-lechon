@@ -39,7 +39,6 @@ use App\EcommerceModel\JobOrder;
 use App\Mail\DeliveryAssignedMail;
 use App\Mail\DeliveryAssignedMultipleMail;
 use App\Mail\ManualOrderCancelledByAdminMail;
-use App\Models\ActivityLog;
 use App\Models\DeliveriesImage;
 use App\Models\ProductDeliveryAddress;
 use App\Models\Role;
@@ -588,18 +587,6 @@ class SalesController extends Controller
     public function confirm(Request $request){
         $this->confirm_order($request->confirm_order_id, $request->confirm_order_remarks, Auth::user()->name);
 
-        ActivityLog::create([
-            'created_by' => auth()->id(),
-            'activity_type' => 'confirm',
-            'dashboard_activity' => 'confirm Sales Transaction',
-            'activity_desc' => 'confirmed Sales Transaction with Order Number: '.$request->confirm_order_id.' with remarks: '.$request->confirm_order_remarks,
-            'activity_date' => date("Y-m-d H:i:s"),
-            'db_table' => 'ecommerce_sales_headers',
-            'old_value' => '',
-            'new_value' => $request->confirm_order_remarks,
-            'reference' => $request->confirm_order_id
-        ]);
-
         return back()->with('success','Order has been confirmed!');
     }
 
@@ -653,18 +640,6 @@ class SalesController extends Controller
         );
 
         //logger(SalesHeader::whereId($request->delfee_sales_id)->first());
-
-        ActivityLog::create([
-            'created_by' => auth()->id(),
-            'activity_type' => 'insert',
-            'dashboard_activity' => 'Added delivery fee',
-            'activity_desc' => 'added delivery fee of '.$request->delfee.' to Sales Transaction with Order Number: '.$request->delfee_sales_id,
-            'activity_date' => date("Y-m-d H:i:s"),
-            'db_table' => 'ecommerce_sales_headers',
-            'old_value' => '',
-            'new_value' => $request->delfee,
-            'reference' => $request->delfee_sales_id
-        ]);
 
         return back()->with('success','Delivery Fee has been updated');
     }
@@ -1261,18 +1236,6 @@ class SalesController extends Controller
             'status' => $sale->status,
         ];
 
-        // ActivityLog::create([
-        //     'created_by' => auth()->id(),
-        //     'activity_type' => 'delete',
-        //     'dashboard_activity' => 'delete Sales Transaction',
-        //     'activity_desc' => 'deleted Sales Transaction with Order Number: '.$sale->order_number,
-        //     'activity_date' => date("Y-m-d H:i:s"),
-        //     'db_table' => 'ecommerce_sales_headers',
-        //     'old_value' => '',
-        //     'new_value' => '',
-        //     'reference' => $sale->id
-        // ]);
-
         $sale->for_deletion = 1;
         $sale->status = 'CANCELLED';
         $sale->save();
@@ -1547,18 +1510,6 @@ class SalesController extends Controller
             return !is_null($value->name) && $value->name !== '';
         })->values();
       
-        // ActivityLog::create([
-        //     'created_by' => auth()->id(),
-        //     'activity_type' => 'update',
-        //     'dashboard_activity' => 'update Sales Details',
-        //     'activity_desc' => 'updated Sales Details with Order Number: '.$salesheader?->order_number,
-        //     'activity_date' => date("Y-m-d H:i:s"),
-        //     'db_table' => 'ecommerce_sales_details',
-        //     'old_value' => '',
-        //     'new_value' => '',
-        //     'reference' => $salesdetail?->id
-        // ]);
-
         $provinces = Deliverablecities::query()
             ->select('province')
             ->where('is_active', 1)
@@ -1764,18 +1715,6 @@ class SalesController extends Controller
             }
         }
 
-        ActivityLog::create([
-            'created_by' => auth()->id(),
-            'activity_type' => 'update',
-            'dashboard_activity' => 'created new delivery',
-            'activity_desc' => 'created new delivery status',
-            'activity_date' => date("Y-m-d H:i:s"),
-            'db_table' => 'ecommerce_delivery_status',
-            'old_value' => '',
-            'new_value' => $request->delivery_status,
-            'reference' => $update_delivery_table->id
-        ]);
-
         $deliveryTarget = $type === 'joborder'
             ? 'job order #' . $request->del_id
             : 'sales record #' . $request->del_id;
@@ -1931,18 +1870,6 @@ class SalesController extends Controller
                 'status' => 'active',
             ]);
         }
-
-        ActivityLog::create([
-            'created_by' => auth()->id(),
-            'activity_type' => 'insert',
-            'dashboard_activity' => 'Added new payment',
-            'activity_desc' => 'added new payment for order #'.$sales->order_number.' with amount of '.$request->amount,
-            'activity_date' => date("Y-m-d H:i:s"),
-            'db_table' => 'ecommerce_sales_payments',
-            'old_value' => '',
-            'new_value' => '',
-            'reference' => $payment->id
-        ]);
 
         $sms = new Sms();
         $sms->send_sms($sales->customer_contact_number, 'payment_new', $payment);
@@ -2615,18 +2542,6 @@ class SalesController extends Controller
 
         $sale = SalesHeader::findOrFail($id);
         $previousStatus = $sale->status;
-
-        ActivityLog::create([
-            'created_by' => auth()->id(),
-            'activity_type' => 'delete',
-            'dashboard_activity' => 'permanently delete Sales Transaction',
-            'activity_desc' => 'permanently deleted Sales Transaction with Order Number: '.$sale->order_number,
-            'activity_date' => date("Y-m-d H:i:s"),
-            'db_table' => 'ecommerce_sales_headers',
-            'old_value' => '',
-            'new_value' => '',
-            'reference' => $sale->id
-        ]);
 
         $sale->delete();
 
