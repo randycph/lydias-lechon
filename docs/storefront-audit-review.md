@@ -22,7 +22,7 @@ This checklist records code coverage for the public storefront paths reviewed so
 
 - Walk the remaining public routes and page-specific JavaScript controls, including custom AJAX, cart quantity controls, checkout validation and recovery.
 - Verify provider callback signatures, reconcile Paynamics order and payment status fields, and check external payment outcomes in a controlled provider test later.
-- Review the `webhook_receive` route: it points to a `PaymayaController` method that is not present. Its intended payload and processing contract are unknown, so no handler behavior has been invented.
+- Review the `webhook_receive` route contract with the payment provider. Until its payload and signature contract are confirmed, the endpoint records an unavailable callback with field names only and returns HTTP 501 without changing payment data.
 - Review the legacy `/forgot-password` customer route: its controller currently returns without sending a reset link. The wired `/lydia-forgot-password` flow is tracked.
 - Review post-order edit completion, since its item replacement is represented through model diffs and the final order update event, but has not been exercised through the full storefront flow.
 - Review route-rendered views outside the two instrumented layouts; older or standalone views may only have server request and model-event coverage.

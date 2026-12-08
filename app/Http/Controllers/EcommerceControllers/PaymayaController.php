@@ -185,6 +185,37 @@ class PaymayaController extends Controller
             return redirect()->route('order-history',['payment_successful' => 'yes', 'order_no' => $order->sales->order_number]);
     }
 
+    public function webhook_receive(Request $request)
+    {
+        $reference = $request->input('id');
+        if (!is_scalar($reference)) {
+            $reference = null;
+        }
+
+        $payloadFields = array_values(array_filter(
+            array_keys($request->all()),
+            'is_string'
+        ));
+        sort($payloadFields);
+
+        app(AuditTrail::class)->record(
+            'payment_callback_unavailable',
+            'received a Paymaya payment callback with no implemented handler',
+            [
+                'reference' => $reference === null ? null : (string) $reference,
+                'response_status' => 501,
+                'new_values' => json_encode([
+                    'result' => 'not_implemented',
+                    'payload_fields' => $payloadFields,
+                ], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
+
+        return response()->json([
+            'message' => 'This payment callback is not configured. No payment changes were made.',
+        ], 501);
+    }
+
     public function failure(){
         $update = app(AuditTrail::class)->updateWhere(SalesPayment::whereId($_GET['id']), [
             'status' => 'CANCELLED'

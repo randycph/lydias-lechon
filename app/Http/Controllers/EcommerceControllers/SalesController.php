@@ -1208,6 +1208,10 @@ class SalesController extends Controller
                 'new_values' => json_encode(['result' => 'not_implemented'], JSON_INVALID_UTF8_SUBSTITUTE),
             ]
         );
+
+        return response()->json([
+            'message' => 'Creating transactions is not available through this endpoint. No changes were made.',
+        ], 501);
     }
 
     public function change_status(Request $request)
@@ -1822,7 +1826,9 @@ class SalesController extends Controller
             ]
         );
 
-        return $request;
+        return response()->json([
+            'message' => 'Cancelling a sales product is not available through this endpoint. No changes were made.',
+        ], 501);
     }
 
     public function payment_add_store(Request $request)
@@ -2129,6 +2135,10 @@ class SalesController extends Controller
                 'new_values' => json_encode(['result' => 'not_implemented'], JSON_INVALID_UTF8_SUBSTITUTE),
             ]
         );
+
+        return response()->json([
+            'message' => 'Changing the delivery branch is not available through this endpoint. No changes were made.',
+        ], 501);
     }
 
     public function payments()
@@ -2580,7 +2590,9 @@ class SalesController extends Controller
                 'new_values' => json_encode(['result' => 'not_implemented'], JSON_INVALID_UTF8_SUBSTITUTE),
             ]
         );
-        
-        return true;
+
+        return response()->json([
+            'message' => 'Sales note updates are not available through this endpoint. No changes were made.',
+        ], 501);
     }
 }
