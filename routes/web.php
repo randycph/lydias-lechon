@@ -947,6 +947,18 @@ Route::get('update-order-number', function() {
 
 Route::get('export-delivery-location', function() {
     $filename = 'deliverable_cities_' . now()->format('Y-m-d_His') . '.xlsx';
+
+    app(\App\Services\AuditTrail::class)->record(
+        'export_requested',
+        'requested a delivery locations export',
+        [
+            'reference' => 'deliverable cities',
+            'new_values' => json_encode([
+                'format' => 'xlsx',
+            ], JSON_INVALID_UTF8_SUBSTITUTE),
+        ]
+    );
+
     return Excel::download(new DeliverablecitiesExport, $filename);
 });
 

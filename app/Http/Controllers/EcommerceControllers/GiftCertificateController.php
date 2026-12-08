@@ -66,6 +66,17 @@ class GiftCertificateController extends Controller
         //$data='';
         $validate = $this->validate_upload($request->file('uploaded_file'));
         if ($validate['errors'] > 0) {
+            app(AuditTrail::class)->record(
+                'gift_certificate_import_rejected',
+                'rejected a gift certificate import file',
+                [
+                    'subject_type' => GiftCertificate::class,
+                    'new_values' => json_encode([
+                        'validation_error_count' => $validate['errors'],
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+
             return back()->with('error', $validate['remark']);
         }
 

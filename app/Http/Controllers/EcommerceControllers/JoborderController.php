@@ -1110,11 +1110,48 @@ class JoborderController extends Controller
 
         try {
             Excel::import(new JobOrdersImport, $request->file('file'));
+
+            app(AuditTrail::class)->record(
+                'job_order_import_processed',
+                'processed a job order import file',
+                [
+                    'reference' => 'job order import',
+                    'new_values' => json_encode([
+                        'result' => 'success',
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+
             return back()->with('success', 'Job Orders imported successfully.');
         } catch (ValidationException $e) {
+            $errorCount = array_sum(array_map('count', $e->errors()));
+            app(AuditTrail::class)->record(
+                'job_order_import_failed',
+                'job order import failed validation',
+                [
+                    'reference' => 'job order import',
+                    'new_values' => json_encode([
+                        'result' => 'validation_failed',
+                        'error_count' => $errorCount,
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+
             return back()->withErrors($e->errors())->withInput();
         } catch (\Exception $e) {
             logger($e);
+            app(AuditTrail::class)->record(
+                'job_order_import_failed',
+                'job order import failed',
+                [
+                    'reference' => 'job order import',
+                    'new_values' => json_encode([
+                        'result' => 'failed',
+                        'error_type' => class_basename($e),
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+
             return back()->withErrors(['import_error' => $e->getMessage()])->withInput();
         }
     }

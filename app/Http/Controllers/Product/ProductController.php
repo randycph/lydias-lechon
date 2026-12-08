@@ -437,6 +437,18 @@ class ProductController extends Controller
 
             $newFile = $this->upload_file_to_temporary_storage($request->file('banner'));
 
+            app(AuditTrail::class)->record(
+                'product_image_uploaded',
+                'uploaded a temporary product image',
+                [
+                    'subject_type' => Product::class,
+                    'reference' => 'temporary product image',
+                    'new_values' => json_encode([
+                        'storage_directory' => dirname($newFile['path']),
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+
             return response()->json([
                 'status' => 'success',
                 'image_url' => $newFile['url'],
@@ -444,6 +456,11 @@ class ProductController extends Controller
                 'image_path' => $newFile['path'],
             ]);
         }
+
+        app(AuditTrail::class)->record(
+            'product_image_upload_failed',
+            'attempted a product image upload without a file'
+        );
 
         return response()->json([
             'status' => 'failed',
@@ -517,7 +534,25 @@ class ProductController extends Controller
     public function delete_temporary_product_folder()
     {
         $temporaryFolder = 'temporary_products'.auth()->id();
-        Storage::disk('public')->deleteDirectory($temporaryFolder);
+        $disk = Storage::disk('public');
+
+        if (!$disk->exists($temporaryFolder)) {
+            return;
+        }
+
+        $fileCount = count($disk->allFiles($temporaryFolder));
+
+        if ($fileCount > 0 && $disk->deleteDirectory($temporaryFolder)) {
+            app(AuditTrail::class)->record(
+                'temporary_product_images_cleared',
+                'removed temporary product images after saving a product',
+                [
+                    'new_values' => json_encode([
+                        'file_count' => $fileCount,
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+        }
     }
 
     public function set_order($products = [])
