@@ -2,12 +2,12 @@
 
 This checklist follows the active admin sidebar in `resources/views/admin/layouts/sidebar-menu2.blade.php`. It records code review coverage, not authenticated browser or production testing.
 
-The shared admin layout records browser-reported control clicks and form submissions without form values. These entries record attempts, not successful outcomes; delivery can be lost if the browser cannot send the audit request. Server request entries and model or explicit action entries remain separate. Report visits record a limited set of date filters; other query parameters are not copied into audit entries.
+The shared admin and report layouts record browser-reported control clicks and form submissions without form values. These entries record attempts, not successful outcomes; delivery can be lost if the browser cannot send the audit request. Server request entries and model or explicit action entries remain separate. Report visits record a limited set of date filters; other query parameters are not copied into audit entries.
 
 ## Reviewed in code
 
 - Dashboard: page visit and recent-activity panel; the panel now reads the separate audit trail.
-- Reports: report page requests are recorded. The shared report layout records clicks on DataTables Copy, CSV, Excel, PDF and Print buttons. These are browser-reported clicks, not evidence that a file was produced, downloaded, printed or delivered; failed audit requests and other custom report buttons remain outside this check.
+- Reports: report page requests and browser-reported control clicks and form submissions are recorded. The shared report layout also records DataTables Copy, CSV, Excel, PDF and Print button clicks as export actions. These are attempts, not evidence that a file was produced, downloaded, printed or delivered; delivery can fail if the audit request cannot be sent.
 - Customers: list, search, create, edit, single and bulk activation, and profile activity. The bulk-status action's debug stop was removed. MySQL tests cover bulk deactivation, actor attribution, and old and new status.
 - Job Orders: list, create, edit, product removal, Pantaga/Display create and edit, deletion, payment entry, and import. Model and instrumented bulk changes record field changes; creating and importing an order also produces a named event. Import now assigns the newly created customer's ID to the order.
 - Forecaster: list, assignment, production quantity changes, cancellation, and removal. Assignment has an explicit event and selected bulk changes use the audit service. Browser testing remains.
