@@ -7,6 +7,7 @@ use App\Models\ArticleCategory;
 use App\Models\Page;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Services\AuditTrail;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\URL as LaravelURL;
@@ -140,6 +141,19 @@ class GenerateSitemap extends Command
 
         // 5) Write the single sitemap
         $sitemap->writeToFile($sitemapPath);
+        app(AuditTrail::class)->record(
+            'sitemap_generated',
+            'system generated the public sitemap',
+            [
+                'subject_type' => 'public_file',
+                'subject_id' => 'sitemap.xml',
+                'reference' => 'sitemap.xml',
+                'new_values' => json_encode([
+                    'path' => 'public/sitemap.xml',
+                    'size_bytes' => File::size($sitemapPath),
+                ], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
         $this->info('✓ Wrote sitemap.xml (single file with static + products)');
 
         $this->info('All done!');
