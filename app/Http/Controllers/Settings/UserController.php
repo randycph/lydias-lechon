@@ -353,6 +353,24 @@ class UserController extends Controller
         return $this->apply_filter(['id' => $id]);
     }
 
+    public function destroy(User $user)
+    {
+        app(AuditTrail::class)->record(
+            'admin_user_deletion_unavailable',
+            'attempted to delete admin user #' . $user->id . '; no change was applied',
+            [
+                'subject_type' => User::class,
+                'subject_id' => (string) $user->id,
+                'reference' => (string) $user->id,
+                'new_values' => json_encode(['result' => 'not_implemented'], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
+
+        return response()->json([
+            'message' => 'User deletion is not available. No changes were made.',
+        ], 501);
+    }
+
     public function filter(Request $request)
     {
         $params = $request->all();

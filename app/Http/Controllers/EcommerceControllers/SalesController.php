@@ -1235,6 +1235,24 @@ class SalesController extends Controller
         );
     }
 
+    public function change_status(Request $request)
+    {
+        $saleId = $request->input('sales_id') ?? $request->input('id');
+
+        app(AuditTrail::class)->record(
+            'sales_action_unavailable',
+            'attempted to change sales transaction status through an unimplemented endpoint',
+            [
+                'reference' => $saleId === null ? null : (string) $saleId,
+                'new_values' => json_encode(['result' => 'not_implemented'], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
+
+        return response()->json([
+            'message' => 'Changing transaction status is not available through this endpoint. No changes were made.',
+        ], 501);
+    }
+
     public function destroy(Request $request)
     {
         $sale = SalesHeader::findOrFail($request->id_delete);
