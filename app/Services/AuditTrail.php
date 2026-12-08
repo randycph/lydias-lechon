@@ -42,25 +42,6 @@ class AuditTrail
         ], $data));
     }
 
-    public function claimCurrentJourney(): int
-    {
-        $request = app()->bound('request') ? request() : null;
-        $user = Auth::user();
-
-        if (!$request || !$request->hasSession() || !$user) {
-            return 0;
-        }
-
-        $journeyId = $request->session()->get('audit_journey_id');
-        if (!$journeyId) {
-            return 0;
-        }
-
-        return AuditEvent::where('session_id', $journeyId)
-            ->whereNull('session_owner_id')
-            ->update(['session_owner_id' => $user->getAuthIdentifier()]);
-    }
-
     public function modelChanged(string $event, Model $model): void
     {
         if ($model instanceof AuditEvent || $model instanceof ActivityLog) {

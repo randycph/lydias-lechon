@@ -4,6 +4,7 @@ namespace App\Listeners;
 
 use App\Services\AuditTrail;
 use Illuminate\Auth\Events\Logout;
+use Illuminate\Support\Str;
 
 class AuditLogout
 {
@@ -24,5 +25,9 @@ class AuditLogout
             'actor_name' => $event->user->name ?: $event->user->email,
             'session_owner_id' => $event->user->getAuthIdentifier(),
         ]);
+
+        if (request()->hasSession()) {
+            request()->session()->put('audit_journey_id', (string) Str::uuid());
+        }
     }
 }
