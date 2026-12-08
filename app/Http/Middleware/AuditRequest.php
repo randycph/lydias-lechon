@@ -33,13 +33,15 @@ class AuditRequest
         try {
             $response = $next($request);
         } catch (\Throwable $exception) {
-            $route = $request->route();
-            $action = $route ? $route->getActionName() : 'unknown action';
-            app(AuditTrail::class)->record('request_exception', 'request failed for ' . $action, [
-                'response_status' => method_exists($exception, 'getStatusCode')
-                    ? $exception->getStatusCode()
-                    : 500,
-            ]);
+            if (!$this->isExcludedCartRead($request)) {
+                $route = $request->route();
+                $action = $route ? $route->getActionName() : 'unknown action';
+                app(AuditTrail::class)->record('request_exception', 'request failed for ' . $action, [
+                    'response_status' => method_exists($exception, 'getStatusCode')
+                        ? $exception->getStatusCode()
+                        : 500,
+                ]);
+            }
 
             throw $exception;
         }
@@ -59,7 +61,7 @@ class AuditRequest
             && !$request->ajax();
         $isAction = !$isPage && !$request->isMethod('HEAD');
 
-        if (($isPage || $isAction) && !$request->routeIs(
+        if (($isPage || $isAction) && !$this->isExcludedCartRead($request) && !$request->routeIs(
             'audit.report.action',
             'audit.interaction',
             'audit.storefront.interaction'
@@ -101,6 +103,11 @@ class AuditRequest
         }
 
         return $response;
+    }
+
+    private function isExcludedCartRead(Request $request): bool
+    {
+        return $request->routeIs('cart.get', 'cart.count');
     }
 
     private function pageLabel($route, Request $request): string
