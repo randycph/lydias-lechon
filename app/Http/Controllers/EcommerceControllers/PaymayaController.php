@@ -318,6 +318,7 @@ class PaymayaController extends Controller
                 $payment = SalesPayment::where('receipt_number',$request->id)->first();
 
                 if ($payment === null) {
+                    $this->recordProviderCallback($request, 'success webhook with no matching payment');
                     return response('No Content', 204);                    
                 }
                 else{
@@ -369,6 +370,9 @@ class PaymayaController extends Controller
                 }               
             }
         }
+
+        $this->recordProviderCallback($request, 'non-success payment webhook');
+
         return response('No Content', 204); 
         
     }
@@ -417,13 +421,34 @@ class PaymayaController extends Controller
             ?? $request->input('checkoutId')
             ?? $request->input('checkout_id');
 
-        if (!is_string($receiptNumber) || $receiptNumber === '') {
+        $reference = is_scalar($receiptNumber) && (string) $receiptNumber !== ''
+            ? (string) $receiptNumber
+            : null;
+        $payloadFields = array_values(array_filter(array_keys($request->all()), 'is_string'));
+        sort($payloadFields);
+
+        $payments = $reference === null
+            ? collect()
+            : SalesPayment::with('sales')->where('receipt_number', $reference)->get();
+
+        if ($payments->isEmpty()) {
+            app(AuditTrail::class)->record(
+                'payment_signal',
+                'received Paymaya ' . $signal . ' with no matching payment',
+                [
+                    'actor_id' => null,
+                    'actor_name' => 'Paymaya callback (unverified)',
+                    'session_owner_id' => null,
+                    'reference' => $reference,
+                    'new_values' => json_encode([
+                        'matched_payment' => false,
+                        'payload_fields' => $payloadFields,
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+
             return;
         }
-
-        $payments = SalesPayment::with('sales')
-            ->where('receipt_number', $receiptNumber)
-            ->get();
 
         foreach ($payments as $payment) {
             $orderNumber = $payment->sales ? $payment->sales->order_number : $payment->order_number;
@@ -437,6 +462,10 @@ class PaymayaController extends Controller
                     'subject_type' => SalesPayment::class,
                     'subject_id' => (string) $payment->id,
                     'reference' => (string) $orderNumber,
+                    'new_values' => json_encode([
+                        'matched_payment' => true,
+                        'payload_fields' => $payloadFields,
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
                 ]
             );
         }
