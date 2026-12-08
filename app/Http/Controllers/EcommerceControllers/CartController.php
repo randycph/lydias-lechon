@@ -1793,7 +1793,7 @@ if (!empty($couponsList)) {
                 'net_amount' => $gross,
 
                 'qty' => $cart->qty,
-                'paella_qty' => $cart->qty,
+                'paella_qty' => $itemPaellaPrice > 0 ? $cart->qty : 0,
                 'uom' => $product->uom ?? '',
                 'size' => $product->size ?? '',
                 'no_of_pax' => $product->no_of_pax ?? '',
