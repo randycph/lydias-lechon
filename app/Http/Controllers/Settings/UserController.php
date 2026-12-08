@@ -333,20 +333,16 @@ class UserController extends Controller
 
     public function deactivate(Request $request)
     {
-    	User::find($request->user_id)->update([
-            'is_active' => 0,
-            'user_id'   => Auth::id(),
-        ]);
+        $user = User::findOrFail($request->user_id);
+        $this->setUserActiveStatus($user, 0);
 
         return back()->with('success', __('standard.users.status_success', ['status' => 'deactivated']));
     }
 
     public function activate(Request $request)
     {
-    	User::find($request->user_id)->update([
-            'is_active' => 1,
-            'user_id'   => Auth::id(),
-        ]);
+        $user = User::findOrFail($request->user_id);
+        $this->setUserActiveStatus($user, 1);
 
         return back()->with('success', __('standard.users.status_success', ['status' => 'activated']));
     }
@@ -385,11 +381,8 @@ class UserController extends Controller
         $ids = array_filter($ids);
 
         User::whereIn('id', $ids)->get()
-            ->each(function ($user) use ($request) {
-                $user->update([
-                    'is_active' => intval($request->status),
-                    'user_id'   => Auth::id(),
-                ]);
+            ->each(function (User $user) use ($request) {
+                $this->setUserActiveStatus($user, intval($request->status));
             });
 
         $status = $request->status == 1 ? 'activated' : 'deactivated';
@@ -402,6 +395,32 @@ class UserController extends Controller
         $values = array_filter(explode(',', (string) $value));
 
         return array_map('intval', $values);
+    }
+
+    private function setUserActiveStatus(User $user, int $status): void
+    {
+        $oldStatus = (int) $user->is_active;
+        $user->update([
+            'is_active' => $status,
+            'user_id' => Auth::id(),
+        ]);
+
+        if ($oldStatus === $status) {
+            return;
+        }
+
+        $action = $status === 1 ? 'activated' : 'deactivated';
+        app(AuditTrail::class)->record(
+            'admin_user_' . $action,
+            $action . ' admin user #' . $user->id,
+            [
+                'subject_type' => User::class,
+                'subject_id' => (string) $user->id,
+                'reference' => (string) $user->id,
+                'old_values' => json_encode(['is_active' => $oldStatus]),
+                'new_values' => json_encode(['is_active' => $status]),
+            ]
+        );
     }
 
 }
