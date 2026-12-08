@@ -111,7 +111,14 @@ class PermissionController extends Controller
         $newData['is_view_page'] = ($request->has('is_view_page')) ? 1 : 0;
         $newData['user_id'] = auth()->id();
 
-        Permission::create($newData);
+        $permission = Permission::create($newData);
+        $this->recordPermissionAction(
+            'permission_created',
+            'created permission ' . $permission->name,
+            $permission,
+            null,
+            $this->permissionSnapshot($permission)
+        );
 
         return redirect()->route('permission.index')->with('success', __('standard.account_management.permissions.create_success'));
 
@@ -163,6 +170,7 @@ class PermissionController extends Controller
      */
     public function update(Request $request, Permission $permission)
     {
+        $oldValues = $this->permissionSnapshot($permission);
         $updateData = $request->validate([
             'name' => 'required',
             'module' => 'required',
@@ -176,6 +184,14 @@ class PermissionController extends Controller
         $updateData['user_id'] = auth()->id();
 
         $permission->update($updateData);
+
+        $this->recordPermissionAction(
+            'permission_updated',
+            'updated permission ' . $permission->name,
+            $permission,
+            $oldValues,
+            $this->permissionSnapshot($permission->refresh())
+        );
 
         return redirect()->route('permission.index')->with('success', __('standard.account_management.permissions.update_success'));
     }
@@ -194,16 +210,70 @@ class PermissionController extends Controller
     public function destroy(Request $request){
 
         $permission = Permission::findOrFail($request->permission_id);
+        $oldValues = $this->permissionSnapshot($permission);
         $permission->update([ 'user_id' => Auth::id() ]);
         $permission->delete();
+
+        $this->recordPermissionAction(
+            'permission_deleted',
+            'deleted permission ' . $permission->name,
+            $permission,
+            $oldValues,
+            null
+        );
 
         return back()->with('success', __('standard.account_management.permissions.delete_success'));
     }
 
     public function restore($id){
+        $permission = Permission::withTrashed()->findOrFail($id);
+        $oldValues = [
+            'deleted_at' => $permission->deleted_at,
+        ];
         Permission::withTrashed()->find($id)->update(['user_id' => Auth::id() ]);
         app(AuditTrail::class)->restoreWhere(Permission::whereId($id));
 
+        $permission->refresh();
+        $this->recordPermissionAction(
+            'permission_restored',
+            'restored permission ' . $permission->name,
+            $permission,
+            $oldValues,
+            ['deleted_at' => $permission->deleted_at]
+        );
+
         return back()->with('success', __('standard.account_management.permissions.restore_success'));
+    }
+
+    private function permissionSnapshot(Permission $permission): array
+    {
+        return [
+            'name' => $permission->name,
+            'module' => $permission->module,
+            'description' => $permission->description,
+            'routes' => $permission->routes,
+            'methods' => $permission->methods,
+            'is_view_page' => (bool) $permission->is_view_page,
+        ];
+    }
+
+    private function recordPermissionAction(
+        string $type,
+        string $description,
+        Permission $permission,
+        $oldValues,
+        $newValues
+    ): void {
+        app(AuditTrail::class)->record($type, $description, [
+            'subject_type' => Permission::class,
+            'subject_id' => (string) $permission->id,
+            'reference' => $permission->name,
+            'old_values' => $oldValues === null
+                ? null
+                : json_encode($oldValues, JSON_INVALID_UTF8_SUBSTITUTE),
+            'new_values' => $newValues === null
+                ? null
+                : json_encode($newValues, JSON_INVALID_UTF8_SUBSTITUTE),
+        ]);
     }
 }
