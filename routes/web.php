@@ -124,6 +124,15 @@ Route::post('/admin/login', function(Request $request) {
         if (Auth::attempt($credentials)) {
 
             $user = Auth::user();
+            app(\App\Services\AuditTrail::class)->record(
+                'admin_login_succeeded',
+                'signed in through the admin login page',
+                [
+                    'subject_type' => User::class,
+                    'subject_id' => (string) $user->id,
+                    'reference' => (string) $user->id,
+                ]
+            );
 
             if ($user->role_id == config('auth.driver_role_id') ) {
                 return redirect()->route('sales-transaction.driver_sales_transaction');
@@ -163,10 +172,20 @@ Route::post('/admin/login', function(Request $request) {
             return redirect()->intended('admin/dashboard');
         }
 
+        app(\App\Services\AuditTrail::class)->record(
+            'admin_login_failed',
+            'failed to sign in through the admin login page'
+        );
+
         return redirect()->back()->withErrors([
             'email' => 'The provided credentials do not match our records.',
         ]);
     } catch (\Exception $e) {
+        app(\App\Services\AuditTrail::class)->record(
+            'admin_login_error',
+            'admin login processing failed'
+        );
+
         return redirect()->back()->withErrors(['error' => 'An error occurred during login.']);
     }
     
