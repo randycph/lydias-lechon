@@ -15,7 +15,7 @@ use App\EcommerceModel\SalesHeader;
 use App\EcommerceModel\SalesDetail;
 use App\EcommerceModel\JobOrder;
 use App\EcommerceModel\Branch;
-use App\Models\ActivityLog;
+use App\Models\AuditEvent;
 use App\Models\ProductCategory;
 use App\Models\Permission;
 use App\Models\Product;
@@ -1900,38 +1900,23 @@ class ReportsController extends Controller
     public function audit_trail_per_user(Request $request){
         $start = $request->input('startdate') ?? Carbon::now()->format('Y-m-d');
         $end = $request->input('enddate') ?? Carbon::now()->format('Y-m-d');
-        $pb = $request->input('pb') ?? null; 
+        $query = AuditEvent::query()
+            ->when($start && $end, function ($query) use ($start, $end) {
+                $query->whereBetween('occurred_at', [
+                    Carbon::parse($start)->startOfDay(),
+                    Carbon::parse($end)->endOfDay(),
+                ]);
+            })
+            ->when($request->filled('pb'), function ($query) use ($request) {
+                $userId = $request->input('pb');
+                $query->where(function ($query) use ($userId) {
+                    $query->where('actor_id', $userId)
+                        ->orWhere('session_owner_id', $userId);
+                });
+            })
+            ->orderByDesc('id');
 
-        $exclude = [
-            'cart-count',
-            'get-carts',
-            'images/category',
-            'dashforge.demo.css',
-            'lib/bootstrap',
-            'lib/feather-icons',
-            'js/perfect-scrollbar',
-            'checkout/blocks',
-            'blocks',
-            'get_shipping_fee'
-        ];
-        
-        $rs = ActivityLog::with('user')->when($start && $end, function ($query) use ($start, $end) {
-                        $query->whereBetween('activity_date', [
-                            Carbon::parse($start)->startOfDay(),
-                            Carbon::parse($end)->endOfDay()
-                        ]);
-                    })
-                    // // remove records if reference contains from exlude list
-                    // ->where(function ($query) use ($exclude) {
-                    //     foreach ($exclude as $item) {
-                    //         $query->where('reference', 'not like', "%{$item}%");
-                    //     }
-                    // })
-                    ->when($pb, function ($query) use ($pb) {
-                        $query->where('created_by', $pb);
-                    })
-                    ->orderBy('activity_date', 'desc')
-                    ->get();
+        $rs = $this->auditReportRows($query->get());
 
         // $users = User::where('role_id','<>',env('CUSTOMER_ROLE_ID'))->orderBy('name')->get();
         return view('admin.reports.audit_trail_per_user',compact('rs'));
@@ -1943,30 +1928,26 @@ class ReportsController extends Controller
         $end = $request->input('enddate') ?? Carbon::now()->format('Y-m-d');
         $module = $request->input('module') ?? null; 
         
-        $rs = ActivityLog::when($start && $end, function ($query) use ($start, $end) {
-                        $query->whereBetween('activity_date', [
-                            Carbon::parse($start)->startOfDay(),
-                            Carbon::parse($end)->endOfDay()
-                        ]);
-                    })
-                    ->whereNotNull('created_by')
-                    ->whereHas('user', function ($query) {
-                        $query->where('user_type', 'cms');
-                    })
-                    ->where('role', '<>', 'Customer')
-                    ->whereNotNull('role')
-                    ->when($module, function ($query) use ($module) {
-                        $query->where('db_table', $module);
-                    })
-                    ->orderBy('activity_date', 'desc')
-                    ->get();
+        $cmsUserIds = User::where('user_type', 'cms')->pluck('id');
+        $query = AuditEvent::query()
+            ->whereIn('actor_id', $cmsUserIds)
+            ->when($start && $end, function ($query) use ($start, $end) {
+                $query->whereBetween('occurred_at', [
+                    Carbon::parse($start)->startOfDay(),
+                    Carbon::parse($end)->endOfDay(),
+                ]);
+            })
+            ->orderByDesc('id');
+        $rs = $this->auditReportRows($query->get());
+        if ($module) {
+            $rs = $rs->where('db_table', $module)->values();
+        }
 
         $allowedTables = [
             'albums' => 'Albums',
             'articles' => 'Articles',
             'banners' => 'Banners',
             'branches' => 'Branches',
-            'cms_activity_logs' => 'Activity Logs',
             'campaigns' => 'Campaigns',
             'coupons' => 'Coupons',
             'deliverable_cities' => 'Rates',
@@ -2029,6 +2010,28 @@ class ReportsController extends Controller
         ]);
     }
 
+    public function searchExternalUsers(Request $request)
+    {
+        $search = $request->input('q');
+        $users = User::where('role_id', env('EXTERNAL_ROLE_ID'))
+            ->when($search, function ($query) use ($search) {
+                $query->where(function ($query) use ($search) {
+                    $query->where('name', 'like', '%' . $search . '%')
+                        ->orWhere('email', 'like', '%' . $search . '%');
+                });
+            })
+            ->orderBy('name')
+            ->limit(20)
+            ->get();
+
+        return response()->json([
+            'results' => $users->map(fn ($user) => [
+                'id' => $user->id,
+                'text' => $user->name . ($user->email ? ' (' . $user->email . ')' : ''),
+            ]),
+        ]);
+    }
+
     public function searchUsersForecaster(Request $request)
     {
         $search = $request->input('q');
@@ -2070,60 +2073,91 @@ class ReportsController extends Controller
     }
 
     public function audit_trail_per_sales(Request $request){
-        $pb = SalesHeader::where('order_number', 'LIKE', "%{$request->input('pb')}%")->first();
-        $pb = $pb->id;
-
-        if (!$pb) {
-            $pb = $request->input('pb');
-        }
-
-        $rs = ActivityLog::with('user')->whereIn('db_table', [
-            'ecommerce_sales_headers',
-            'ecommerce_sales_details',
-            'ecommerce_sales_payments'
-        ])->whereIn('activity_type', [
-            'update',
-            'delete',
-            'create',
-            'force_delete',
-            'soft_delete',
-            'restore'
-        ])->whereNotNull('subject_id')
-        ->when($pb, function ($query) use ($pb) {
-            $query->where('subject_id', 'LIKE', "%{$pb}%");
-        })->orderBy('id', 'desc')
-        ->get();
+        $search = trim((string) $request->input('pb'));
+        $query = AuditEvent::query()
+            ->whereIn('subject_type', [
+                SalesHeader::class,
+                SalesDetail::class,
+                SalesPayment::class,
+            ])
+            ->when($search !== '', function ($query) use ($search) {
+                $query->where(function ($query) use ($search) {
+                    $query->where('reference', 'like', '%' . $search . '%')
+                        ->orWhere('subject_id', 'like', '%' . $search . '%');
+                });
+            })
+            ->orderByDesc('id');
+        $rs = $this->auditReportRows($query->get());
    
         return view('admin.reports.audit_trail_per_sales',compact('rs'));
     }
 
     public function audit_trail_per_external(Request $request){
-        $rs = '';
-        $qry = "SELECT * FROM `cms_activity_logs` where id>0 ";
-        // conditions
-            if(isset($_GET['startdate']) && strlen($_GET['startdate'])>=1){
-                $start = Carbon::parse($_GET['startdate'])->startOfDay();
-                $end = Carbon::parse($_GET['enddate'])->endOfDay();
-                $qry .= " and activity_date >= '" . $start->toDateTimeString() . "' and activity_date <= '" . $end->toDateTimeString() . "'";
+        $start = $request->input('startdate') ?? Carbon::today()->format('Y-m-d');
+        $end = $request->input('enddate') ?? Carbon::today()->format('Y-m-d');
+        $externalUserIds = User::where('role_id', env('EXTERNAL_ROLE_ID'))->pluck('id');
 
-            }
-            else{
-                $qry.= " and activity_date >='".Carbon::today()->startOfDay()->toDateTimeString()."' and activity_date <='".Carbon::today()->endOfDay()->toDateTimeString()."'";
-            }
-
-            if(isset($_GET['pb']) && strlen($_GET['pb'])>=1){
-                $ex = explode("|", $_GET['pb']);
-                $qry.= " and (created_by ='".$ex[0]."' or  created_by ='".$ex[1]."')";
-            }
-            else{
-                $qry.= " and created_by ='1xcx'";
-            }
-            $qry.=" order by id desc";
-        // end conditions
-           //dd($qry);
-        $rs = DB::select($qry);
-        $users = User::where('role_id','=',env('EXTERNAL_ROLE_ID'))->orderBy('name')->get();
+        $query = AuditEvent::query()
+            ->where(function ($query) use ($externalUserIds) {
+                $query->whereIn('actor_id', $externalUserIds)
+                    ->orWhereIn('session_owner_id', $externalUserIds);
+            })
+            ->whereBetween('occurred_at', [
+                Carbon::parse($start)->startOfDay(),
+                Carbon::parse($end)->endOfDay(),
+            ])
+            ->when($request->filled('pb'), function ($query) use ($request) {
+                $query->where(function ($query) use ($request) {
+                    $query->where('actor_id', $request->input('pb'))
+                        ->orWhere('session_owner_id', $request->input('pb'));
+                });
+            })
+            ->orderByDesc('id');
+        $rs = $this->auditReportRows($query->get());
+        $users = User::where('role_id', env('EXTERNAL_ROLE_ID'))->orderBy('name')->get();
         return view('admin.reports.audit_trail_per_external',compact('rs','users'));
+    }
+
+    private function auditReportRows($events)
+    {
+        $userIds = $events->pluck('actor_id')
+            ->merge($events->pluck('session_owner_id'))
+            ->filter()
+            ->unique()
+            ->values();
+        $users = User::withTrashed()
+            ->with('user_role')
+            ->whereIn('id', $userIds)
+            ->get()
+            ->keyBy('id');
+
+        return $events->map(function (AuditEvent $event) use ($users) {
+            $user = $users->get($event->actor_id) ?: $users->get($event->session_owner_id);
+            $table = $event->subject_type;
+
+            if (
+                $table
+                && class_exists($table)
+                && is_subclass_of($table, \Illuminate\Database\Eloquent\Model::class)
+            ) {
+                $table = (new $table())->getTable();
+            }
+
+            return (object) [
+                'user' => $user,
+                'created_by' => $event->actor_id ?: $event->session_owner_id,
+                'activity_date' => $event->occurred_at,
+                'activity_type' => $event->event_type,
+                'dashboard_activity' => $event->description,
+                'activity_desc' => $event->description,
+                'email' => $user?->email,
+                'role' => $user?->user_role?->name,
+                'reference' => $event->reference,
+                'old_value' => $event->old_values,
+                'new_value' => $event->new_values,
+                'db_table' => $table ?: 'activity',
+            ];
+        });
     }
 
     public function gift_cert(Request $request){

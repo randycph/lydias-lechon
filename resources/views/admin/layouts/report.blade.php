@@ -74,5 +74,19 @@
 
     @yield('customjs')
 
+    <script
+        id="audit-report-actions"
+        src="{{ asset('scripts/audit/report-actions.js') }}"
+        data-url="{{ route('audit.report.action') }}"
+        data-report="{{ request()->route()->getName() }}"
+        defer
+    ></script>
+    <script
+        id="audit-admin-interactions"
+        src="{{ asset('scripts/audit/admin-interactions.js') }}"
+        data-url="{{ route('audit.interaction') }}"
+        data-page="{{ request()->route()->getName() ?: 'unnamed-route' }}"
+        defer
+    ></script>
 </body>
 </html>

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\EcommerceControllers;
 
+use App\Services\AuditTrail;
+
 use App\EcommerceModel\Cart;
 use App\Mail\SalesCompleted;
 use App\Mail\SalesCompletedAdmin;
@@ -793,7 +795,7 @@ class CartController extends Controller
     public function remove_product(Request $request)
     {
         if (auth()->check()) {
-            $delete = Cart::whereId($request->product_remove_id)->delete();
+            $delete = app(AuditTrail::class)->deleteWhere(Cart::whereId($request->product_remove_id));
         } else {
             $cart = session('cart', []);
             $index = (int) $request->product_remove_id;
@@ -820,9 +822,9 @@ class CartController extends Controller
             // }
 
             foreach ($request->record_id as $index => $recordId) {
-                Cart::whereId($recordId)
-                    ->where('user_id', auth()->id())
-                    ->update([
+                app(AuditTrail::class)->updateWhere(
+                    Cart::whereId($recordId)->where('user_id', auth()->id()),
+                    [
                         'qty' => $request->quantity[$index] ?? 1,
                     ]);
             }
@@ -1279,9 +1281,9 @@ class CartController extends Controller
                     ], 404);
                 }
 
-                DB::table('gift_certificate')
-                    ->where('sales_header_id', $salesHeader->id)
-                    ->update([
+                app(AuditTrail::class)->updateTable(
+                    DB::table('gift_certificate')->where('sales_header_id', $salesHeader->id),
+                    [
                         'status'          => 'Unused',
                         'customer_id'     => null,
                         'sales_header_id' => null,
@@ -1294,21 +1296,21 @@ class CartController extends Controller
                 ->toArray();
 
             if (!empty($oldSubOrderIds)) {
-                SalesDetail::whereIn('sales_header_id', $oldSubOrderIds)->delete();
-                CouponCart::whereIn('sales_header_id', $oldSubOrderIds)->delete();
-                ProductDeliveryAddress::whereIn('sales_header_id', $oldSubOrderIds)->delete();
-                SalesPayment::whereIn('sales_header_id', $oldSubOrderIds)->delete();
-                CouponSale::whereIn('sales_header_id', $oldSubOrderIds)->delete();
+                app(AuditTrail::class)->deleteWhere(SalesDetail::whereIn('sales_header_id', $oldSubOrderIds));
+                app(AuditTrail::class)->deleteWhere(CouponCart::whereIn('sales_header_id', $oldSubOrderIds));
+                app(AuditTrail::class)->deleteWhere(ProductDeliveryAddress::whereIn('sales_header_id', $oldSubOrderIds));
+                app(AuditTrail::class)->deleteWhere(SalesPayment::whereIn('sales_header_id', $oldSubOrderIds));
+                app(AuditTrail::class)->deleteWhere(CouponSale::whereIn('sales_header_id', $oldSubOrderIds));
 
-                SalesHeader::whereIn('id', $oldSubOrderIds)->delete();
+                app(AuditTrail::class)->deleteWhere(SalesHeader::whereIn('id', $oldSubOrderIds));
             }
 
             // DELETE OLD RELATED
-            SalesDetail::where('sales_header_id', $salesHeader->id)->delete();
-            CouponCart::where('sales_header_id', $salesHeader->id)->delete();
-            ProductDeliveryAddress::where('sales_header_id', $salesHeader->id)->delete();
-            SalesPayment::where('sales_header_id', $salesHeader->id)->delete();
-            CouponSale::where('sales_header_id', $salesHeader->id)->delete();
+            app(AuditTrail::class)->deleteWhere(SalesDetail::where('sales_header_id', $salesHeader->id));
+            app(AuditTrail::class)->deleteWhere(CouponCart::where('sales_header_id', $salesHeader->id));
+            app(AuditTrail::class)->deleteWhere(ProductDeliveryAddress::where('sales_header_id', $salesHeader->id));
+            app(AuditTrail::class)->deleteWhere(SalesPayment::where('sales_header_id', $salesHeader->id));
+            app(AuditTrail::class)->deleteWhere(CouponSale::where('sales_header_id', $salesHeader->id));
 
             $salesHeader->update([
                 'user_id' => $user->id,
@@ -1593,9 +1595,9 @@ if (!empty($couponsList)) {
                 ]
             );
 
-            DB::table('gift_certificate')
-                ->where('id', $giftChequeRow->id)
-                ->update([
+            app(AuditTrail::class)->updateTable(
+                DB::table('gift_certificate')->where('id', $giftChequeRow->id),
+                [
                     'status'          => 'Used',
                     'sales_header_id' => $salesHeader->id,
                     'updated_at'      => now(),
@@ -1695,9 +1697,10 @@ if (!empty($couponsList)) {
                             continue;
                         }
 
-                        SalesDetail::where('sales_header_id', $subSalesHeader->id)
-                            ->whereIn('product_id', $freeProductIdsForDelivery)
-                            ->update([
+                        app(AuditTrail::class)->updateWhere(
+                            SalesDetail::where('sales_header_id', $subSalesHeader->id)
+                                ->whereIn('product_id', $freeProductIdsForDelivery),
+                            [
                                 'price'           => 0,
                                 'paella_price'    => 0,
                                 'tax_amount'      => 0,
@@ -1826,11 +1829,30 @@ if (!empty($couponsList)) {
 
         $salesHeader->refresh();
 
+        app(AuditTrail::class)->record(
+            $editingSalesHeaderId ? 'order_updated' : 'order_placed',
+            ($editingSalesHeaderId ? 'updated order #' : 'placed order #') . $salesHeader->order_number,
+            [
+                'subject_type' => SalesHeader::class,
+                'subject_id' => (string) $salesHeader->id,
+                'reference' => (string) $salesHeader->order_number,
+                'new_values' => json_encode([
+                    'gross_amount' => $salesHeader->gross_amount,
+                    'discount_amount' => $salesHeader->discount_amount,
+                    'delivery_fee_amount' => $salesHeader->delivery_fee_amount,
+                    'net_amount' => $salesHeader->net_amount,
+                    'payment_status' => $salesHeader->payment_status,
+                    'delivery_type' => $salesHeader->delivery_type,
+                    'forecast_date' => $salesHeader->forecast_date,
+                ], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
+
         // =============================
         // 13. CLEAR CART
         // =============================
         if (auth()->check()) {
-            Cart::where('user_id', $user->id)->delete();
+            app(AuditTrail::class)->deleteWhere(Cart::where('user_id', $user->id));
         } else {
             session(['cart' => []]);
         }
@@ -1952,14 +1974,33 @@ if (!empty($couponsList)) {
                 'order_number' => $salesHeader->order_number
             ]);
 
+            app(AuditTrail::class)->record(
+                'payment_started',
+                'started IPAY payment for transaction #' . $salesHeader->order_number,
+                [
+                    'subject_type' => SalesPayment::class,
+                    'subject_id' => (string) $save_payment->id,
+                    'reference' => (string) $salesHeader->order_number,
+                    'new_values' => json_encode([
+                        'payment_type' => 'IPAY',
+                        'amount' => $amount,
+                        'status' => 'PENDING',
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+
         return;
     }
 
     public function complete_payment(){
         $datestart = date('Y-m-d H:i:s', strtotime('-10 minutes'));
         $dateend = date('Y-m-d H:i:s', strtotime('+1 minutes'));
-        $save_payment = SalesPayment::where('order_number',$_GET['RefNo'])->whereBetween('created_at',[$datestart, $dateend])
-            ->update([
+        $payments = SalesPayment::where('order_number', $_GET['RefNo'])
+            ->whereBetween('created_at', [$datestart, $dateend])
+            ->get();
+        $save_payment = app(AuditTrail::class)->updateWhere(
+            SalesPayment::where('order_number', $_GET['RefNo'])->whereBetween('created_at', [$datestart, $dateend]),
+            [
             'payment_date' => date('Y-m-d'),
             'remark' => $_GET['Remark'],
             'status' => 'PAID',
@@ -1971,20 +2012,80 @@ if (!empty($couponsList)) {
             'country' => $_GET['country']
         ]);
 
+        if ($save_payment > 0) {
+            foreach ($payments as $payment) {
+                if ($payment->status === 'PAID') {
+                    continue;
+                }
+
+                app(AuditTrail::class)->record(
+                    'payment_return',
+                    'received an IPAY completion return for transaction #' . $payment->order_number,
+                    [
+                        'actor_id' => null,
+                        'actor_name' => 'IPAY return (unverified)',
+                        'session_owner_id' => null,
+                        'subject_type' => SalesPayment::class,
+                        'subject_id' => (string) $payment->id,
+                        'reference' => (string) $payment->order_number,
+                        'old_values' => json_encode([
+                            'amount' => $payment->amount,
+                            'status' => $payment->status,
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                        'new_values' => json_encode([
+                            'status' => 'PAID',
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                    ]
+                );
+            }
+        }
+
         return Redirect::to(env('APP_URL')."/order?order_completed=go");
     }
 
     public function cancel_payment(){
         $datestart = date('Y-m-d H:i:s', strtotime('-10 minutes'));
         $dateend = date('Y-m-d H:i:s', strtotime('+1 minutes'));
-        $save_payment = SalesPayment::where('order_number',$_GET['RefNo'])->whereBetween('created_at',[$datestart, $dateend])
-            ->update([
+        $payments = SalesPayment::where('order_number', $_GET['RefNo'])
+            ->whereBetween('created_at', [$datestart, $dateend])
+            ->get();
+        $save_payment = app(AuditTrail::class)->updateWhere(
+            SalesPayment::where('order_number', $_GET['RefNo'])->whereBetween('created_at', [$datestart, $dateend]),
+            [
             'payment_date' => date('Y-m-d'),
             'remark' => $_GET['Remark'],
             'status' => 'CANCELLED',
             'trans_id' => $_GET['TransId'],
             'err_desc' => $_GET['ErrDesc']
         ]);
+
+        if ($save_payment > 0) {
+            foreach ($payments as $payment) {
+                if ($payment->status === 'CANCELLED') {
+                    continue;
+                }
+
+                app(AuditTrail::class)->record(
+                    'payment_return',
+                    'received an IPAY cancellation return for transaction #' . $payment->order_number,
+                    [
+                        'actor_id' => null,
+                        'actor_name' => 'IPAY return (unverified)',
+                        'session_owner_id' => null,
+                        'subject_type' => SalesPayment::class,
+                        'subject_id' => (string) $payment->id,
+                        'reference' => (string) $payment->order_number,
+                        'old_values' => json_encode([
+                            'amount' => $payment->amount,
+                            'status' => $payment->status,
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                        'new_values' => json_encode([
+                            'status' => 'CANCELLED',
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                    ]
+                );
+            }
+        }
         
         return Redirect::to(route('order-history')."?order_cancelled=1&order_no=".$_GET['RefNo']);
     }
@@ -2116,7 +2217,7 @@ if (!empty($couponsList)) {
         $new_code = rtrim($new_code,"|");
         $new_amount = $this->getCouponTotalAmount($new_code);
 
-        $update = Cart::whereId($cart->id)->update([
+        $update = app(AuditTrail::class)->updateWhere(Cart::whereId($cart->id), [
             'coupon_code' => $new_code,
             'coupon_amount' => $new_amount
         ]);
@@ -2139,6 +2240,11 @@ if (!empty($couponsList)) {
         ];
 
         DB::insert('insert into users (id, name, password, registration_type, firstname, email, registration_source, remember_token, is_active) values (?, ?, ?, ?, ?, ?, ?, ?)', $guestAccount);
+        app(AuditTrail::class)->record('user_created', 'created guest user #9999', [
+            'subject_type' => User::class,
+            'subject_id' => '9999',
+            'reference' => '9999',
+        ]);
 
         return User::find(9999);
     }
@@ -2457,16 +2563,17 @@ if (!empty($couponsList)) {
 
                 
             if ($cart) {
-                Cart::where('product_id', $request->product_remove_id)
-                    ->where('user_id', Auth::id())
-                    ->where('paella', $request->paella == 1)
-                    ->delete();
+                app(AuditTrail::class)->deleteWhere(
+                    Cart::where('product_id', $request->product_remove_id)
+                        ->where('user_id', Auth::id())
+                        ->where('paella', $request->paella == 1)
+                );
             }
 
             if ($request->product_remove_id == 178) {
-                Cart::where('product_id', 270)
-                    ->where('user_id', Auth::id())
-                    ->delete();
+                app(AuditTrail::class)->deleteWhere(
+                    Cart::where('product_id', 270)->where('user_id', Auth::id())
+                );
             }
         } else {
             $cart = session('cart', []);

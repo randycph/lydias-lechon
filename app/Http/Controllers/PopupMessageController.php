@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\AuditTrail;
+
 use App\Helpers\ListingHelper;
 use App\Models\PopupMessage;
 use Illuminate\Http\Request;
@@ -146,7 +148,7 @@ class PopupMessageController extends Controller
 
         $data['user_id'] = Auth::id();
 
-        PopupMessage::where('id', $id)->update($data);
+        app(AuditTrail::class)->updateWhere(PopupMessage::where('id', $id), $data);
 
         return redirect(route('popup-message.index'))->with('success', __('standard.coupons.update_success'));
     }
@@ -172,7 +174,7 @@ class PopupMessageController extends Controller
 
     public function restore($id){
         PopupMessage::withTrashed()->find($id)->update(['is_active' => 0, 'user_id' => Auth::id() ]);
-        PopupMessage::whereId($id)->restore();
+        app(AuditTrail::class)->restoreWhere(PopupMessage::whereId($id));
 
         return back()->with('success', __('standard.coupons.restore_promo_success'));
     }
@@ -185,7 +187,7 @@ class PopupMessageController extends Controller
 
         foreach ($popup_messages as $message) {
             $id = (int) $message;
-            PopupMessage::where('is_active', '!=', $status)->whereId($id)->update([
+            app(AuditTrail::class)->updateWhere(PopupMessage::where('is_active', '!=', $status)->whereId($id), [
                 'is_active'  => $status,
                 'user_id' => Auth::id()
             ]);
@@ -199,8 +201,8 @@ class PopupMessageController extends Controller
         $popup_messages = explode("|",$request->coupons);
 
         foreach($popup_messages as $message){
-            PopupMessage::whereId($message)->update(['user_id' => Auth::id() ]);
-            PopupMessage::whereId($message)->delete();
+            app(AuditTrail::class)->updateWhere(PopupMessage::whereId($message), ['user_id' => Auth::id() ]);
+            app(AuditTrail::class)->deleteWhere(PopupMessage::whereId($message));
         }
 
         return back()->with('success', __('standard.coupons.multiple_delete_success'));

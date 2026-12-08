@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\AuditTrail;
+
 use App\Helpers\ListingHelper;
 use App\Models\Permission;
 use App\Models\Product;
@@ -74,7 +76,7 @@ class SizeController extends Controller
         $size->save();
 
         if ($size->status == 'PUBLISHED') {
-            Product::where('id', $request->input('product_id'))->update(['size' => $size->name]);
+            app(AuditTrail::class)->updateWhere(Product::where('id', $request->input('product_id')), ['size' => $size->name]);
         }
 
         return redirect()->route('sizes.index')->with('success', 'Product Size created successfully.');
@@ -111,7 +113,7 @@ class SizeController extends Controller
         $old_product_id = $size->product_id;
 
         if ($old_product_id != $request->input('product_id')) {
-            Product::where('id', $old_product_id)->update(['size' => null]);
+            app(AuditTrail::class)->updateWhere(Product::where('id', $old_product_id), ['size' => null]);
         }
 
         $status = 'PRIVATE';
@@ -128,7 +130,7 @@ class SizeController extends Controller
         $size->save();
 
         if ($size->status == 'PUBLISHED') {
-            Product::where('id', $request->input('product_id'))->update(['size' => $size->name]);
+            app(AuditTrail::class)->updateWhere(Product::where('id', $request->input('product_id')), ['size' => $size->name]);
         }
 
         return redirect()->route('sizes.index')->with('success', 'Product Size updated successfully.');
@@ -149,7 +151,7 @@ class SizeController extends Controller
      */
     public function update_status($id,$status)
     {
-        ProductSize::where('id', $id)->update([
+        app(AuditTrail::class)->updateWhere(ProductSize::where('id', $id), [
             'status' => $status,
             'updated_by' => Auth::id()
         ]);
@@ -165,7 +167,7 @@ class SizeController extends Controller
         $sizes = explode("|", $request->sizes);
 
         foreach ($sizes as $size) {
-            $publish = ProductSize::where('status', '!=', $request->status)->whereId($size)->update([
+            $publish = app(AuditTrail::class)->updateWhere(ProductSize::where('status', '!=', $request->status)->whereId($size), [
                 'status'  => $request->status,
                 'updated_by' => Auth::id()
             ]);
@@ -182,8 +184,8 @@ class SizeController extends Controller
         $sizes = explode("|",$request->sizes);
 
         foreach($sizes as $size){
-            ProductSize::whereId($size)->update(['updated_by' => Auth::id() ]);
-            ProductSize::whereId($size)->delete();
+            app(AuditTrail::class)->updateWhere(ProductSize::whereId($size), ['updated_by' => Auth::id() ]);
+            app(AuditTrail::class)->deleteWhere(ProductSize::whereId($size));
         }
 
         return back()->with('success', 'Product Sizes deleted successfully.');
@@ -194,7 +196,7 @@ class SizeController extends Controller
      */
     public function restore($size){
         ProductSize::withTrashed()->find($size)->update(['updated_by' => Auth::id() ]);
-        ProductSize::whereId($size)->restore();
+        app(AuditTrail::class)->restoreWhere(ProductSize::whereId($size));
 
         return back()->with('success', 'Product Size restored successfully.');
     }

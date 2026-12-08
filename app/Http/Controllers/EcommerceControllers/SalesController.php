@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\EcommerceControllers;
 
+use App\Services\AuditTrail;
+
 use App\Http\Controllers\Controller;
 
 use App\Models\Album;
@@ -31,13 +33,13 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 
 use App\EcommerceModel\Branch;
 use App\EcommerceModel\JobOrder;
 use App\Mail\DeliveryAssignedMail;
 use App\Mail\DeliveryAssignedMultipleMail;
 use App\Mail\ManualOrderCancelledByAdminMail;
-use App\Models\ActivityLog;
 use App\Models\DeliveriesImage;
 use App\Models\ProductDeliveryAddress;
 use App\Models\Role;
@@ -251,6 +253,15 @@ class SalesController extends Controller
 
     public function update_dateneeded(Request $request){
         $sales = SalesHeader::findOrFail($request->update_dateneeded_id);
+        $previousDeliveryDetails = [
+            'delivery_type' => $sales->delivery_type,
+            'customer_location' => $sales->customer_location,
+            'outlet' => $sales->outlet,
+            'delivery_branch' => $sales->delivery_branch,
+            'customer_delivery_adress' => $sales->customer_delivery_adress,
+            'instruction' => $sales->instruction,
+            'delivery_fee_amount' => $sales->delivery_fee_amount,
+        ];
     
         if (
             (!auth()->user()->is_an_admin() && !auth()->user()->is_supervisor()) &&
@@ -260,26 +271,22 @@ class SalesController extends Controller
         }
 
 
-        // if(isset($request->delivery_branch)){
-        //     SalesHeader::whereId($request->update_dateneeded_id)->update(['delivery_branch' => $request->delivery_branch]);
-        // }
-        
         if ($request->has('open_date') && $request->open_date == 'on') {
-            SalesHeader::whereId($request->update_dateneeded_id)->update([
+            app(AuditTrail::class)->updateWhere(SalesHeader::whereId($request->update_dateneeded_id), [
                 'delivery_status' => 'Open Date'
             ]);
 
-            SalesDetail::where('sales_header_id',$request->update_dateneeded_id)->update([
+            app(AuditTrail::class)->updateWhere(SalesDetail::where('sales_header_id',$request->update_dateneeded_id), [
                 'delivery_date' => null
             ]);
 
         } else {
             if ($sales->delivery_status == 'Open Date') {
-                SalesHeader::whereId($request->update_dateneeded_id)->update([
+                app(AuditTrail::class)->updateWhere(SalesHeader::whereId($request->update_dateneeded_id), [
                     'delivery_status' => ''
                 ]);
             } else {
-                SalesHeader::whereId($request->update_dateneeded_id)->update([
+                app(AuditTrail::class)->updateWhere(SalesHeader::whereId($request->update_dateneeded_id), [
                     'delivery_status' => $sales->delivery_status // keep existing status if not open date
                 ]);
             }
@@ -297,7 +304,7 @@ class SalesController extends Controller
         }
 
         if ($request->has('order_type') && auth()->user()->id == 2) {
-            SalesHeader::whereId($request->update_dateneeded_id)->update([
+            app(AuditTrail::class)->updateWhere(SalesHeader::whereId($request->update_dateneeded_id), [
                 'order_type' => $request->order_type
             ]);
 
@@ -450,6 +457,40 @@ class SalesController extends Controller
             ]);
         }
 
+        $sales->refresh();
+        $currentDeliveryDetails = [
+            'delivery_type' => $sales->delivery_type,
+            'customer_location' => $sales->customer_location,
+            'outlet' => $sales->outlet,
+            'delivery_branch' => $sales->delivery_branch,
+            'customer_delivery_adress' => $sales->customer_delivery_adress,
+            'instruction' => $sales->instruction,
+            'delivery_fee_amount' => $sales->delivery_fee_amount,
+        ];
+
+        $oldDeliveryDetails = [];
+        $newDeliveryDetails = [];
+        foreach ($previousDeliveryDetails as $field => $oldValue) {
+            if ($oldValue !== $currentDeliveryDetails[$field]) {
+                $oldDeliveryDetails[$field] = $oldValue;
+                $newDeliveryDetails[$field] = $currentDeliveryDetails[$field];
+            }
+        }
+
+        if ($newDeliveryDetails) {
+            app(AuditTrail::class)->record(
+                'sales_delivery_details_updated',
+                'updated delivery details for transaction #' . $sales->order_number,
+                [
+                    'subject_type' => SalesHeader::class,
+                    'subject_id' => (string) $sales->id,
+                    'reference' => (string) $sales->order_number,
+                    'old_values' => json_encode($oldDeliveryDetails, JSON_INVALID_UTF8_SUBSTITUTE),
+                    'new_values' => json_encode($newDeliveryDetails, JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+        }
+
         if(!request()->has('from_update_all')){
             return back()->with('success','Sales details has been updated!');
         }
@@ -476,6 +517,16 @@ class SalesController extends Controller
                 ]);
             });
         $data = SalesPayment::whereId($request->confirm_payment_id)->first();
+        app(AuditTrail::class)->record(
+            'payment_confirmed',
+            'confirmed ' . $data->payment_type . ' payment for transaction #' . $data->sales->order_number,
+            [
+                'subject_type' => SalesPayment::class,
+                'subject_id' => (string) $data->id,
+                'reference' => $data->sales->order_number,
+            ]
+        );
+
         if($data->payment_type == 'Gift Cert'){
 
             $update_gift_cert = GiftCertificate::where('code',$data->receipt_number)->where('isApproved','<>','1')
@@ -555,23 +606,19 @@ class SalesController extends Controller
     public function confirm(Request $request){
         $this->confirm_order($request->confirm_order_id, $request->confirm_order_remarks, Auth::user()->name);
 
-        ActivityLog::create([
-            'created_by' => auth()->id(),
-            'activity_type' => 'confirm',
-            'dashboard_activity' => 'confirm Sales Transaction',
-            'activity_desc' => 'confirmed Sales Transaction with Order Number: '.$request->confirm_order_id.' with remarks: '.$request->confirm_order_remarks,
-            'activity_date' => date("Y-m-d H:i:s"),
-            'db_table' => 'ecommerce_sales_headers',
-            'old_value' => '',
-            'new_value' => $request->confirm_order_remarks,
-            'reference' => $request->confirm_order_id
-        ]);
-
         return back()->with('success','Order has been confirmed!');
     }
 
     public function update_delivery_fee(Request $request){
-        $update_delivery_fee = SalesHeader::whereId($request->delfee_sales_id)->update([
+        $originalSales = SalesHeader::findOrFail($request->delfee_sales_id);
+        $previousValues = [
+            'delivery_fee_amount' => $originalSales->delivery_fee_amount,
+            'gross_amount' => $originalSales->gross_amount,
+            'net_amount' => $originalSales->net_amount,
+            'payment_status' => $originalSales->payment_status,
+        ];
+
+        $update_delivery_fee = app(AuditTrail::class)->updateWhere(SalesHeader::whereId($request->delfee_sales_id), [
             'delivery_fee_amount' => $request->delfee
         ]);
 
@@ -582,30 +629,36 @@ class SalesController extends Controller
         $new_gross = $dets + $sales->delivery_fee_amount;
         $new_net = ($dets + $sales->delivery_fee_amount) - $sales->discount_amount;
 
-        SalesHeader::whereId($request->delfee_sales_id)->update([
+        app(AuditTrail::class)->updateWhere(SalesHeader::whereId($request->delfee_sales_id), [
             'gross_amount' => $new_gross,
             'net_amount' => $new_net
         ]);
 
         if ($sales->payment_status == 'PAID' && $new_net > SalesHeader::paid($sales->id)) {
-            SalesHeader::whereId($request->delfee_sales_id)->update([
+            app(AuditTrail::class)->updateWhere(SalesHeader::whereId($request->delfee_sales_id), [
                 'payment_status' => 'PENDING'
             ]);
         }
 
-        //logger(SalesHeader::whereId($request->delfee_sales_id)->first());
+        $sales->refresh();
+        app(AuditTrail::class)->record(
+            'delivery_fee_updated',
+            'updated delivery fee for transaction #' . $sales->order_number,
+            [
+                'subject_type' => SalesHeader::class,
+                'subject_id' => (string) $sales->id,
+                'reference' => (string) $sales->order_number,
+                'old_values' => json_encode($previousValues, JSON_INVALID_UTF8_SUBSTITUTE),
+                'new_values' => json_encode([
+                    'delivery_fee_amount' => $sales->delivery_fee_amount,
+                    'gross_amount' => $sales->gross_amount,
+                    'net_amount' => $sales->net_amount,
+                    'payment_status' => $sales->payment_status,
+                ], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
 
-        ActivityLog::create([
-            'created_by' => auth()->id(),
-            'activity_type' => 'insert',
-            'dashboard_activity' => 'Added delivery fee',
-            'activity_desc' => 'added delivery fee of '.$request->delfee.' to Sales Transaction with Order Number: '.$request->delfee_sales_id,
-            'activity_date' => date("Y-m-d H:i:s"),
-            'db_table' => 'ecommerce_sales_headers',
-            'old_value' => '',
-            'new_value' => $request->delfee,
-            'reference' => $request->delfee_sales_id
-        ]);
+        //logger(SalesHeader::whereId($request->delfee_sales_id)->first());
 
         return back()->with('success','Delivery Fee has been updated');
     }
@@ -622,6 +675,16 @@ class SalesController extends Controller
             'payment_status' => $payment && $payment?->payment_type == 'COD' ? 'PAID' : 'UNPAID'
         ]);
 
+        app(AuditTrail::class)->record(
+            'order_confirmed',
+            'confirmed transaction #' . $sales->order_number,
+            [
+                'subject_type' => SalesHeader::class,
+                'subject_id' => (string) $sales->id,
+                'reference' => $sales->order_number,
+            ]
+        );
+
         $sh = new SalesHeader();
         if ($sales->order_source == 'Web') {
             $sh->assign_to_production_branch($sales, 1);
@@ -630,7 +693,7 @@ class SalesController extends Controller
         }
             
         if ($sales->delivery_status == 'Waiting for Payment' || $sales->delivery_status == '' || is_null($sales->delivery_status)) {
-            SalesHeader::whereId($sales->id)->update(['delivery_status' => 'Processing Stock']);
+            app(AuditTrail::class)->updateWhere(SalesHeader::whereId($sales->id), ['delivery_status' => 'Processing Stock']);
         }
         $sms = new Sms();
         $sms->send_sms($sales->customer_contact_number, 'confirm_order', $sales);
@@ -640,9 +703,21 @@ class SalesController extends Controller
 
     public function disapprove_payment($id){
         $data = SalesPayment::withTrashed()->whereId($id)->first();
-        $s = SalesPayment::whereId($id)->update(['status' => 'CANCELLED']);
-        $s = SalesPayment::whereId($id)->delete();
+        $s = app(AuditTrail::class)->updateWhere(SalesPayment::whereId($id), ['status' => 'CANCELLED']);
+        $s = app(AuditTrail::class)->deleteWhere(SalesPayment::whereId($id));
         $data = SalesPayment::withTrashed()->whereId($id)->first();
+
+        if ($s) {
+            app(AuditTrail::class)->record(
+                'payment_disapproved',
+                'disapproved ' . $data->payment_type . ' payment for transaction #' . $data->sales->order_number,
+                [
+                    'subject_type' => SalesPayment::class,
+                    'subject_id' => (string) $data->id,
+                    'reference' => $data->sales->order_number,
+                ]
+            );
+        }
 
         if(strlen($data->sales->email) > 5){
             Mail::to($data->sales->email)->send(new PaymentDisapprovedAdmin($data));
@@ -993,9 +1068,28 @@ class SalesController extends Controller
             ->get();
 
         foreach ($sales as $sale) {
+            $previousValues = [
+                'for_deletion' => $sale->for_deletion,
+                'status' => $sale->status,
+            ];
             $sale->for_deletion = 1;
             $sale->status = 'CANCELLED';
             $sale->save();
+
+            app(AuditTrail::class)->record(
+                'sales_marked_for_deletion',
+                'marked sales transaction #' . $sale->order_number . ' for deletion',
+                [
+                    'subject_type' => SalesHeader::class,
+                    'subject_id' => (string) $sale->id,
+                    'reference' => (string) $sale->order_number,
+                    'old_values' => json_encode($previousValues, JSON_INVALID_UTF8_SUBSTITUTE),
+                    'new_values' => json_encode([
+                        'for_deletion' => $sale->for_deletion,
+                        'status' => $sale->status,
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
         }
     
         return redirect()->back()->with('success', 'Selected sales have been deleted.');
@@ -1008,9 +1102,28 @@ class SalesController extends Controller
         foreach ($records as $record) {
             if ($record['type'] === 'sales') {
                 $sale = SalesHeader::find($record['id']);
+                $previousValues = [
+                    'for_deletion' => $sale->for_deletion,
+                    'status' => $sale->status,
+                ];
                 $sale->for_deletion = 1;
                 $sale->status = 'CANCELLED';
                 $sale->save();
+
+                app(AuditTrail::class)->record(
+                    'sales_marked_for_deletion',
+                    'marked sales transaction #' . $sale->order_number . ' for deletion',
+                    [
+                        'subject_type' => SalesHeader::class,
+                        'subject_id' => (string) $sale->id,
+                        'reference' => (string) $sale->order_number,
+                        'old_values' => json_encode($previousValues, JSON_INVALID_UTF8_SUBSTITUTE),
+                        'new_values' => json_encode([
+                            'for_deletion' => $sale->for_deletion,
+                            'status' => $sale->status,
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                    ]
+                );
 
             } elseif ($record['type'] === 'job') {
                 JobOrder::find($record['id'])?->delete();
@@ -1103,28 +1216,63 @@ class SalesController extends Controller
 
     public function store(Request $request)
     {
-        //
+        app(AuditTrail::class)->record(
+            'sales_action_unavailable',
+            'attempted to create a sales transaction through an unimplemented endpoint',
+            [
+                'new_values' => json_encode(['result' => 'not_implemented'], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
+
+        return response()->json([
+            'message' => 'Creating transactions is not available through this endpoint. No changes were made.',
+        ], 501);
+    }
+
+    public function change_status(Request $request)
+    {
+        $saleId = $request->input('sales_id') ?? $request->input('id');
+
+        app(AuditTrail::class)->record(
+            'sales_action_unavailable',
+            'attempted to change sales transaction status through an unimplemented endpoint',
+            [
+                'reference' => $saleId === null ? null : (string) $saleId,
+                'new_values' => json_encode(['result' => 'not_implemented'], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
+
+        return response()->json([
+            'message' => 'Changing transaction status is not available through this endpoint. No changes were made.',
+        ], 501);
     }
 
     public function destroy(Request $request)
     {
         $sale = SalesHeader::findOrFail($request->id_delete);
-
-        // ActivityLog::create([
-        //     'created_by' => auth()->id(),
-        //     'activity_type' => 'delete',
-        //     'dashboard_activity' => 'delete Sales Transaction',
-        //     'activity_desc' => 'deleted Sales Transaction with Order Number: '.$sale->order_number,
-        //     'activity_date' => date("Y-m-d H:i:s"),
-        //     'db_table' => 'ecommerce_sales_headers',
-        //     'old_value' => '',
-        //     'new_value' => '',
-        //     'reference' => $sale->id
-        // ]);
+        $previousValues = [
+            'for_deletion' => $sale->for_deletion,
+            'status' => $sale->status,
+        ];
 
         $sale->for_deletion = 1;
         $sale->status = 'CANCELLED';
         $sale->save();
+
+        app(AuditTrail::class)->record(
+            'sales_marked_for_deletion',
+            'marked sales transaction #' . $sale->order_number . ' for deletion',
+            [
+                'subject_type' => SalesHeader::class,
+                'subject_id' => (string) $sale->id,
+                'reference' => (string) $sale->order_number,
+                'old_values' => json_encode($previousValues, JSON_INVALID_UTF8_SUBSTITUTE),
+                'new_values' => json_encode([
+                    'for_deletion' => $sale->for_deletion,
+                    'status' => $sale->status,
+                ], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
 
         return back()->with('success','Successfully deleted transaction');
     }
@@ -1147,8 +1295,21 @@ class SalesController extends Controller
         }
 
         // Cancel current
+        $previousStatus = $salesHeader->status;
         $salesHeader->status = 'CANCELLED';
         $salesHeader->save();
+
+        app(AuditTrail::class)->record(
+            'sales_transaction_cancelled',
+            'cancelled sales transaction #' . $salesHeader->order_number,
+            [
+                'subject_type' => SalesHeader::class,
+                'subject_id' => (string) $salesHeader->id,
+                'reference' => (string) $salesHeader->order_number,
+                'old_values' => json_encode(['status' => $previousStatus], JSON_INVALID_UTF8_SUBSTITUTE),
+                'new_values' => json_encode(['status' => 'CANCELLED'], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
 
         if ($salesHeader->is_sub && $salesHeader->parent_sales_header_id) {
 
@@ -1204,6 +1365,21 @@ class SalesController extends Controller
         ]);
 
         $sales = SalesHeader::where('id',$request->id)->first();
+        app(AuditTrail::class)->record(
+            'payment_added',
+            'added ' . $save->payment_type . ' payment for transaction #' . $sales->order_number,
+            [
+                'subject_type' => SalesPayment::class,
+                'subject_id' => (string) $save->id,
+                'reference' => (string) $sales->order_number,
+                'new_values' => json_encode([
+                    'payment_type' => $save->payment_type,
+                    'amount' => $save->amount,
+                    'status' => $save->status,
+                ], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
+
         $totalPayment = SalesPayment::where('sales_header_id',$request->id)->where('status', 'PAID')->sum('amount');
         $total = $totalPayment + $request->amount;
         if($total >= $sales->net_amount)
@@ -1353,18 +1529,6 @@ class SalesController extends Controller
             return !is_null($value->name) && $value->name !== '';
         })->values();
       
-        // ActivityLog::create([
-        //     'created_by' => auth()->id(),
-        //     'activity_type' => 'update',
-        //     'dashboard_activity' => 'update Sales Details',
-        //     'activity_desc' => 'updated Sales Details with Order Number: '.$salesheader?->order_number,
-        //     'activity_date' => date("Y-m-d H:i:s"),
-        //     'db_table' => 'ecommerce_sales_details',
-        //     'old_value' => '',
-        //     'new_value' => '',
-        //     'reference' => $salesdetail?->id
-        // ]);
-
         $provinces = Deliverablecities::query()
             ->select('province')
             ->where('is_active', 1)
@@ -1402,11 +1566,24 @@ class SalesController extends Controller
 
     public function quick_update(Request $request)
     {
-        $update = SalesHeader::findOrFail($request->pages)->update([
+        $order = SalesHeader::findOrFail($request->pages);
+        $previousStatus = $order->delivery_status;
+        $order->update([
             'delivery_status' => $request->status
         ]);
 
-        $order = SalesHeader::findOrFail($request->pages);
+        app(AuditTrail::class)->record(
+            'delivery_status_changed',
+            'changed delivery status for transaction #' . $order->order_number,
+            [
+                'subject_type' => SalesHeader::class,
+                'subject_id' => (string) $order->id,
+                'reference' => (string) $order->order_number,
+                'old_values' => json_encode(['delivery_status' => $previousStatus], JSON_INVALID_UTF8_SUBSTITUTE),
+                'new_values' => json_encode(['delivery_status' => $request->status], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
+
         //dd($order);
         $this->sms_update_order_status($order->customer_contact_number,$order);
 
@@ -1431,7 +1608,7 @@ class SalesController extends Controller
             $data['job_order_id'] = $request->del_id;
             $data['type'] = 'joborder';
 
-            JobOrder::whereId($request->del_id)->update([
+            app(AuditTrail::class)->updateWhere(JobOrder::whereId($request->del_id), [
                 'delivery_status' => $request->delivery_status
             ]);
 
@@ -1490,7 +1667,7 @@ class SalesController extends Controller
                 $sale->delivery_status = $request->delivery_status;
                 $sale->save();
 
-                JobOrder::where('sales_number', $sale->order_number)->update([
+                app(AuditTrail::class)->updateWhere(JobOrder::where('sales_number', $sale->order_number), [
                     'delivery_status' => $request->delivery_status
                 ]);
             }
@@ -1557,17 +1734,23 @@ class SalesController extends Controller
             }
         }
 
-        ActivityLog::create([
-            'created_by' => auth()->id(),
-            'activity_type' => 'update',
-            'dashboard_activity' => 'created new delivery',
-            'activity_desc' => 'created new delivery status',
-            'activity_date' => date("Y-m-d H:i:s"),
-            'db_table' => 'ecommerce_delivery_status',
-            'old_value' => '',
-            'new_value' => $request->delivery_status,
-            'reference' => $update_delivery_table->id
-        ]);
+        $deliveryTarget = $type === 'joborder'
+            ? 'job order #' . $request->del_id
+            : 'sales record #' . $request->del_id;
+        app(AuditTrail::class)->record(
+            'delivery_status_recorded',
+            'recorded delivery status ' . $request->delivery_status . ' for ' . $deliveryTarget,
+            [
+                'subject_type' => DeliveryStatus::class,
+                'subject_id' => (string) $update_delivery_table->id,
+                'reference' => (string) $request->del_id,
+                'new_values' => json_encode([
+                    'type' => $type,
+                    'delivery_status' => $request->delivery_status,
+                    'delivered_by' => $request->delivered_by,
+                ], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
 
         if (isset($request->driver) && $request->driver) {
             return response()->json([
@@ -1649,7 +1832,18 @@ class SalesController extends Controller
 
     public function cancel_product(Request $request)
     {
-        return $request;
+        app(AuditTrail::class)->record(
+            'sales_action_unavailable',
+            'attempted to cancel a sales product; no change was applied',
+            [
+                'reference' => (string) ($request->input('id') ?? $request->input('sales_id') ?? ''),
+                'new_values' => json_encode(['result' => 'not_implemented'], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
+
+        return response()->json([
+            'message' => 'Cancelling a sales product is not available through this endpoint. No changes were made.',
+        ], 501);
     }
 
     public function payment_add_store(Request $request)
@@ -1677,6 +1871,16 @@ class SalesController extends Controller
         ]);
         
 
+        app(AuditTrail::class)->record(
+            'payment_added',
+            'added ' . $payment->payment_type . ' payment for transaction #' . $sales->order_number,
+            [
+                'subject_type' => SalesPayment::class,
+                'subject_id' => (string) $payment->id,
+                'reference' => $sales->order_number,
+            ]
+        );
+
         $balance = SalesHeader::balance($sales->id);
         if( $balance <= 0 ){
             $this->confirm_order($sales->id, 'Auto confirm after payment completion', Auth::user()->name);
@@ -1687,18 +1891,6 @@ class SalesController extends Controller
                 'status' => 'active',
             ]);
         }
-
-        ActivityLog::create([
-            'created_by' => auth()->id(),
-            'activity_type' => 'insert',
-            'dashboard_activity' => 'Added new payment',
-            'activity_desc' => 'added new payment for order #'.$sales->order_number.' with amount of '.$request->amount,
-            'activity_date' => date("Y-m-d H:i:s"),
-            'db_table' => 'ecommerce_sales_payments',
-            'old_value' => '',
-            'new_value' => '',
-            'reference' => $payment->id
-        ]);
 
         $sms = new Sms();
         $sms->send_sms($sales->customer_contact_number, 'payment_new', $payment);
@@ -1758,7 +1950,36 @@ class SalesController extends Controller
                 'file_url' => $image_url,
                 'created_by' => $user->id
             ]);
+
+            app(AuditTrail::class)->record(
+                'customer_payment_submitted',
+                'submitted ' . $payment_saved->payment_type . ' payment for transaction #' . $s->order_number,
+                [
+                    'subject_type' => SalesPayment::class,
+                    'subject_id' => (string) $payment_saved->id,
+                    'reference' => (string) $s->order_number,
+                    'new_values' => json_encode([
+                        'payment_type' => $payment_saved->payment_type,
+                        'amount' => $payment_saved->amount,
+                        'status' => $payment_saved->status,
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+
             Mail::to(env('EMAIL_ADMIN'))->send(new PaymentSubmittedAdmin($payment_saved));
+        } else {
+            app(AuditTrail::class)->record(
+                'duplicate_customer_payment_submission',
+                'submitted a duplicate payment for transaction #' . $s->order_number,
+                [
+                    'reference' => (string) $s->order_number,
+                    'new_values' => json_encode([
+                        'payment_type' => $pay_mode,
+                        'amount' => $request->amount,
+                        'result' => 'duplicate ignored',
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
         }
         
           //dd($request);
@@ -1921,7 +2142,51 @@ class SalesController extends Controller
     
     public function update_delivery_branch(Request $request)
     {
-        //
+        abort_unless(
+            auth()->user()->is_an_admin()
+                || auth()->user()->has_access_to_route('sales.update_delivery_branch'),
+            403
+        );
+
+        $salesId = $request->input('sales_header_id')
+            ?? $request->input('sales_id')
+            ?? $request->input('update_dateneeded_id')
+            ?? $request->input('id');
+
+        $request->merge(['sales_header_id' => $salesId]);
+        $validated = $request->validate([
+            'sales_header_id' => 'required|integer|exists:ecommerce_sales_headers,id',
+            'delivery_branch' => [
+                'required',
+                'string',
+                Rule::exists('branches', 'name')->where(function ($query) {
+                    $query->where('status', 1)
+                        ->where('delivery_branch', 1);
+                }),
+            ],
+        ]);
+
+        $sales = SalesHeader::findOrFail($validated['sales_header_id']);
+        $oldBranch = $sales->delivery_branch;
+        $sales->update(['delivery_branch' => $validated['delivery_branch']]);
+
+        if ($oldBranch !== $sales->delivery_branch) {
+            app(AuditTrail::class)->record(
+                'sales_delivery_branch_updated',
+                'changed delivery branch for transaction #' . $sales->order_number,
+                [
+                    'subject_type' => SalesHeader::class,
+                    'subject_id' => (string) $sales->id,
+                    'reference' => (string) $sales->order_number,
+                    'old_values' => json_encode(['delivery_branch' => $oldBranch], JSON_INVALID_UTF8_SUBSTITUTE),
+                    'new_values' => json_encode([
+                        'delivery_branch' => $sales->delivery_branch,
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+        }
+
+        return back()->with('success', 'Delivery branch successfully updated.');
     }
 
     public function payments()
@@ -2318,20 +2583,26 @@ class SalesController extends Controller
         }
 
         $sale = SalesHeader::findOrFail($id);
-
-        ActivityLog::create([
-            'created_by' => auth()->id(),
-            'activity_type' => 'delete',
-            'dashboard_activity' => 'permanently delete Sales Transaction',
-            'activity_desc' => 'permanently deleted Sales Transaction with Order Number: '.$sale->order_number,
-            'activity_date' => date("Y-m-d H:i:s"),
-            'db_table' => 'ecommerce_sales_headers',
-            'old_value' => '',
-            'new_value' => '',
-            'reference' => $sale->id
-        ]);
+        $previousStatus = $sale->status;
 
         $sale->delete();
+
+        app(AuditTrail::class)->record(
+            'sales_soft_deleted',
+            'soft-deleted sales transaction #' . $sale->order_number,
+            [
+                'subject_type' => SalesHeader::class,
+                'subject_id' => (string) $sale->id,
+                'reference' => (string) $sale->order_number,
+                'old_values' => json_encode([
+                    'status' => $previousStatus,
+                    'deleted_at' => null,
+                ], JSON_INVALID_UTF8_SUBSTITUTE),
+                'new_values' => json_encode([
+                    'deleted_at' => $sale->deleted_at,
+                ], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
 
         return back()->with('success','Successfully deleted transaction');
     }
@@ -2339,7 +2610,21 @@ class SalesController extends Controller
     public function sales_update_note($id)
     {
         $sales = SalesHeader::findOrFail($id);
-        
-        return true;
+
+        app(AuditTrail::class)->record(
+            'sales_action_unavailable',
+            'requested a sales note action for transaction #' . $sales->order_number
+                . '; no change was applied',
+            [
+                'subject_type' => SalesHeader::class,
+                'subject_id' => (string) $sales->id,
+                'reference' => (string) $sales->order_number,
+                'new_values' => json_encode(['result' => 'not_implemented'], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
+
+        return response()->json([
+            'message' => 'Sales note updates are not available through this endpoint. No changes were made.',
+        ], 501);
     }
 }

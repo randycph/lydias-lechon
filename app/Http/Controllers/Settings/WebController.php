@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Settings;
 
+use App\Services\AuditTrail;
+
 use App\EcommerceModel\Branch;
 use App\Models\Permission;
 use Illuminate\Http\Request;
@@ -295,7 +297,7 @@ class WebController extends Controller
                         'user_id' => Auth::id()
                     ]);
                 } else {
-                    MediaAccounts::where('id',$mid[$key])->update([
+                    app(AuditTrail::class)->updateWhere(MediaAccounts::where('id',$mid[$key]), [
                         'name' => $i,
                         'media_account' => $urls[$key],
                         'user_id' => Auth::id()
@@ -311,15 +313,15 @@ class WebController extends Controller
     {
         $media = MediaAccounts::whereId($request->id);
 
-        $media->update([ 'user_id' => Auth::id() ]);
-        $media->delete();
+        app(AuditTrail::class)->updateWhere(clone $media, ['user_id' => Auth::id()]);
+        app(AuditTrail::class)->deleteWhere($media);
 
         return back()->with('success', __('standard.settings.website.social_remove_success'));
     }
 
     public function update_ecommerce(Request $request)
     {
-        $media = Setting::whereId('1')->update([
+        $media = app(AuditTrail::class)->updateWhere(Setting::whereId('1'), [
             'is_rating_need_approval' => ((isset($request->is_rating_need_approval)) ? 1 : 0),
             'is_rating_allow_anonymous' => ((isset($request->is_rating_allow_anonymous)) ? 1 : 0),
             'is_display_review_date' => ((isset($request->is_display_review_date)) ? 1 : 0),

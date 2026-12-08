@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Service;
 
+use App\Services\AuditTrail;
+
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
 use Illuminate\Support\Facades\Validator;
@@ -137,8 +139,8 @@ class ServiceTypeController extends Controller
         $services = explode("|",$request->services);
 
         foreach($services as $service){
-            ServiceType::whereId($service)->update(['created_by' => Auth::id() ]);
-            ServiceType::whereId($service)->delete();
+            app(AuditTrail::class)->updateWhere(ServiceType::whereId($service), ['created_by' => Auth::id() ]);
+            app(AuditTrail::class)->deleteWhere(ServiceType::whereId($service));
         }
 
         return back()->with('success', __('standard.services.service_type.multiple_delete_success'));
@@ -146,14 +148,14 @@ class ServiceTypeController extends Controller
 
     public function restore($service){
         ServiceType::withTrashed()->find($service)->update(['created_by' => Auth::id() ]);
-        ServiceType::whereId($service)->restore();
+        app(AuditTrail::class)->restoreWhere(ServiceType::whereId($service));
 
         return back()->with('success', __('standard.services.service_type.restore_success'));
     }
 
     public function update_status($id,$status)
     {
-        ServiceType::where('id',$id)->update([
+        app(AuditTrail::class)->updateWhere(ServiceType::where('id',$id), [
             'status' => $status,
             'created_by' => Auth::id()
         ]);
@@ -166,7 +168,7 @@ class ServiceTypeController extends Controller
         $services = explode("|", $request->services);
 
         foreach ($services as $service) {
-            $publish = ServiceType::where('status', '!=', $request->status)->whereId($service)->update([
+            $publish = app(AuditTrail::class)->updateWhere(ServiceType::where('status', '!=', $request->status)->whereId($service), [
                 'status'  => $request->status,
                 'created_by' => Auth::id()
             ]);

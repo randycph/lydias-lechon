@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\EcommerceControllers;
 
+use App\Services\AuditTrail;
+
 use App\Http\Controllers\Controller;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Http\Request;
@@ -90,7 +92,7 @@ class KioskController extends Controller
 
         $products = $data['record_id'];
         foreach($products as $key => $product){
-            Cart::where('product_id',$product)->where('user_id', auth()->id())->update([
+            app(AuditTrail::class)->updateWhere(Cart::where('product_id',$product)->where('user_id', auth()->id()), [
                 'qty' => $request->quantity[$key]
             ]);
         }
@@ -298,7 +300,7 @@ class KioskController extends Controller
             $saved_items .= $cart->qty." x ".$product->name.", ";
         }
 
-        Cart::where('user_id', $user->id)->delete();
+        app(AuditTrail::class)->deleteWhere(Cart::where('user_id', $user->id));
         session::put('shid', $salesHeader->id); 
 
         return redirect(route('kiosk.success'));
@@ -442,7 +444,7 @@ class KioskController extends Controller
             $saved_items .= $cart->qty." x ".$product->name.", ";
         }
 
-        Cart::where('user_id', $user->id)->delete();
+        app(AuditTrail::class)->deleteWhere(Cart::where('user_id', $user->id));
         session::put('shid', $salesHeader->id); 
 
         return redirect(route('kiosk.success'));

@@ -69,14 +69,16 @@
             auth()->user()->has_access_to_route('admin.report.top_agents') ||
             auth()->user()->has_access_to_route('admin.report.guest_orders') ||
             auth()->user()->has_access_to_route('admin.report.delivery_per_production_location') ||
-            auth()->user()->has_access_to_route('admin.report.audit_trail_per_user') ||
-            auth()->user()->has_access_to_route('admin.report.audit_trail_per_sales') ||
             auth()->user()->has_access_to_route('admin.report.forecast_report_per_product_type') ||
             auth()->user()->has_access_to_route('admin.report.pickup_orders_per_branch') ||
             auth()->user()->has_access_to_route('admin.report.commissary_production') ||
             auth()->user()->has_access_to_route('admin.report.customer-details') ||
-            auth()->user()->has_access_to_route('admin.report.gift_cert'))
-            <li class="nav-item with-sub @if (request()->routeIs('reports*')) active show @endif">
+            auth()->user()->has_access_to_route('admin.report.gift_cert') ||
+            auth()->user()->has_access_to_route('admin.report.audit_trail_per_user') ||
+            auth()->user()->has_access_to_route('admin.report.audit_trail_per_sales') ||
+            auth()->user()->has_access_to_route('admin.report.audit_trail_per_module') ||
+            auth()->user()->has_access_to_audit_logs_module())
+            <li class="nav-item with-sub @if (request()->routeIs('reports*') || request()->routeIs('settings.audit')) active show @endif">
                 <a href="#" class="nav-link"><i data-feather="pie-chart"></i> <span>Reports</span></a>
                 <ul>
                     @if(auth()->user()->has_access_to_route('admin.report.sales'))
@@ -127,15 +129,6 @@
                     @if (auth()->user()->has_access_to_route('admin.report.delivery_per_production_location'))
                     <li><a style="color: white;" target="_blank" href="{{route('admin.report.delivery_per_production_location')}}">Delivery per Production Location</a></i></li>
                     @endif
-                    @if (auth()->user()->has_access_to_route('admin.report.audit_trail_per_user'))
-                    <li><a style="color: white;" target="_blank" href="{{route('admin.report.audit_trail_per_user')}}">Audit Trail (User)</a></li>
-                    @endif
-                    @if (auth()->user()->has_access_to_route('admin.report.audit_trail_per_sales'))
-                    <li><a style="color: white;" target="_blank" href="{{route('admin.report.audit_trail_per_sales')}}">Audit Trail (Sales)</a></li>
-                    @endif
-                    @if (auth()->user()->has_access_to_route('admin.report.audit_trail_per_module'))
-                    <li><a style="color: white;" target="_blank" href="{{route('admin.report.audit_trail_per_module')}}">Audit Trail (Module)</a></li>
-                    @endif
                     @if (auth()->user()->has_access_to_route('admin.report.forecast_report_per_product_type'))
                     <li><a style="color: white;" target="_blank" href="{{route('admin.report.forecast_report_per_product_type')}}">Forecast Report per Product Type</a></li>
                     @endif
@@ -150,6 +143,20 @@
                     @endif
                     @if (auth()->user()->has_access_to_route('admin.report.gift_cert'))
                     <li><a style="color: white;" target="_blank" href="{{route('admin.report.gift_cert')}}">Gift Cert Report</a></li>
+                    @endif
+                    @if (auth()->user()->has_access_to_audit_logs_module())
+                    <li @if (request()->routeIs('settings.audit')) class="active" @endif>
+                        <a href="{{ route('settings.audit') }}">Audit Activity Log</a>
+                    </li>
+                    @endif
+                    @if (auth()->user()->has_access_to_route('admin.report.audit_trail_per_user'))
+                    <li><a target="_blank" href="{{ route('admin.report.audit_trail_per_user') }}">Audit Trail (User)</a></li>
+                    @endif
+                    @if (auth()->user()->has_access_to_route('admin.report.audit_trail_per_sales'))
+                    <li><a target="_blank" href="{{ route('admin.report.audit_trail_per_sales') }}">Audit Trail (Sales)</a></li>
+                    @endif
+                    @if (auth()->user()->has_access_to_route('admin.report.audit_trail_per_module'))
+                    <li><a target="_blank" href="{{ route('admin.report.audit_trail_per_module') }}">Audit Trail (Module)</a></li>
                     @endif
                     @if (auth()->user()->has_access_to_route('report.coupon.list'))
                     <li><a style="color: white;" target="_blank" href="{{route('report.coupon.list')}}">Coupons Report</a></li>
@@ -229,9 +236,6 @@
                 @if (auth()->user()->has_access_to_website_settings_module())
                     <li @if (\Route::current()->getName() == 'settings.edit') class="active" @endif><a href="{{ route('settings.edit', 1) }}">Website Settings</a></li>
                 @endif
-                {{-- @if (auth()->user()->has_access_to_audit_logs_module())
-                    <li @if (\Route::current()->getName() == 'settings.audit') class="active" @endif><a href="{{ route('settings.audit') }}">Audit Trail</a></li>
-                @endif --}}
             </ul>
         </li>
         @endif

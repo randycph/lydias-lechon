@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Settings;
 
+use App\Services\AuditTrail;
+
 use App\Helpers\ListingHelper;
 use App\Http\Requests\UserRequest;
 use App\Mail\AddNewUserMail;
@@ -18,7 +20,7 @@ use App\Mail\UpdatePasswordMail;
 use App\Models\UserBranch;
 use App\Models\Role;
 use App\Models\User;
-use App\Models\Logs;
+use App\Models\AuditEvent;
 use Illuminate\Foundation\Auth\SendsPasswordResetEmails;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -158,9 +160,37 @@ class UserController extends Controller
             }
         }
 
+        app(AuditTrail::class)->record(
+            'admin_user_created',
+            'created an admin user account',
+            [
+                'subject_type' => User::class,
+                'subject_id' => (string) $user->id,
+                'reference' => (string) $user->id,
+                'new_values' => json_encode([
+                    'role_id' => $user->role_id,
+                    'production_branch_ids' => $request->production_branch_id ?? [],
+                    'branch_ids' => $request->branches ?? [],
+                ], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
+
         try {
             $user->send_reset_temporary_password_email();
         } catch (\Exception $e) {
+            app(AuditTrail::class)->record(
+                'user_activation_email_failed',
+                'failed to submit the new user activation email',
+                [
+                    'subject_type' => User::class,
+                    'subject_id' => (string) $user->id,
+                    'reference' => (string) $user->id,
+                    'new_values' => json_encode([
+                        'error_type' => class_basename($e),
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+
             return redirect()->route('users.index')->with('error', 'Failed to send email. Please contact the administrator.');
         }
 
@@ -239,6 +269,16 @@ class UserController extends Controller
             $productionBranches = implode(",",$request->production_branch_id);
         }
 
+        $oldValues = [
+            'role_id' => $user->role_id,
+            'allowed_payments' => $user->allowed_payments,
+            'production_branch_ids' => $this->integerListFromCsv($user->production_branch_id),
+            'branch_ids' => UserBranch::where('user_id', $user->id)
+                ->orderBy('branch_id')
+                ->pluck('branch_id')
+                ->all(),
+        ];
+
         $user->update([
             'firstname'=> $request->fname,
             'lastname' => $request->lname,
@@ -251,7 +291,7 @@ class UserController extends Controller
             'user_type'      => 'cms',
             'production_branch_id' => $productionBranches,
         ]);
-        UserBranch::where('user_id',$user->id)->delete();
+        app(AuditTrail::class)->deleteWhere(UserBranch::where('user_id', $user->id));
         if($user){
             if($role->has_branches == 1){
                 $data = $request->all();
@@ -265,6 +305,27 @@ class UserController extends Controller
                 }
             } 
         }
+
+        app(AuditTrail::class)->record(
+            'admin_user_access_updated',
+            'updated role and access assignments for admin user #' . $user->id,
+            [
+                'subject_type' => User::class,
+                'subject_id' => (string) $user->id,
+                'reference' => (string) $user->id,
+                'old_values' => json_encode($oldValues, JSON_INVALID_UTF8_SUBSTITUTE),
+                'new_values' => json_encode([
+                    'role_id' => $user->role_id,
+                    'allowed_payments' => $user->allowed_payments,
+                    'production_branch_ids' => $this->integerListFromCsv($user->production_branch_id),
+                    'branch_ids' => UserBranch::where('user_id', $user->id)
+                        ->orderBy('branch_id')
+                        ->pluck('branch_id')
+                        ->all(),
+                ], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
+
         return back()->with('success', __('standard.users.update_success'));
 
         return redirect()->route('users.index')->with('success', __('standard.users.update_success'));
@@ -272,20 +333,16 @@ class UserController extends Controller
 
     public function deactivate(Request $request)
     {
-    	User::find($request->user_id)->update([
-            'is_active' => 0,
-            'user_id'   => Auth::id(),
-        ]);
+        $user = User::findOrFail($request->user_id);
+        $this->setUserActiveStatus($user, 0);
 
         return back()->with('success', __('standard.users.status_success', ['status' => 'deactivated']));
     }
 
     public function activate(Request $request)
     {
-    	User::find($request->user_id)->update([
-            'is_active' => 1,
-            'user_id'   => Auth::id(),
-        ]);
+        $user = User::findOrFail($request->user_id);
+        $this->setUserActiveStatus($user, 1);
 
         return back()->with('success', __('standard.users.status_success', ['status' => 'activated']));
     }
@@ -293,10 +350,77 @@ class UserController extends Controller
 
     public function show($id, $param = null)
     {
-        $user = User::where('id',$id)->first();
-        $logs = Logs::where('created_by',$id)->orderBy('id','desc')->paginate(10);
+        return $this->apply_filter(['id' => $id]);
+    }
 
-        return view('admin.users.profile',compact('user','logs','param'));
+    public function destroy(User $user)
+    {
+        abort_unless(
+            Auth::user()->is_an_admin()
+                || Auth::user()->has_access_to_route('users.destroy'),
+            403
+        );
+
+        if ($user->user_type !== 'cms') {
+            $this->recordUserDeletionRejection($user, 'target_is_not_an_admin_user');
+
+            abort(404);
+        }
+
+        if ((int) $user->id === (int) Auth::id()) {
+            $this->recordUserDeletionRejection($user, 'cannot_delete_current_user');
+
+            return back()->with('error', 'You cannot delete your own account.');
+        }
+
+        if ((int) $user->role_id === 1
+            && User::where('user_type', 'cms')->where('role_id', 1)->count() <= 1) {
+            $this->recordUserDeletionRejection($user, 'cannot_delete_last_administrator');
+
+            return back()->with('error', 'The last administrator account cannot be deleted.');
+        }
+
+        $oldValues = [
+            'deleted_at' => $user->deleted_at,
+            'is_active' => $user->is_active,
+            'role_id' => $user->role_id,
+            'user_type' => $user->user_type,
+        ];
+
+        if ($user->delete()) {
+            app(AuditTrail::class)->record(
+                'admin_user_deleted',
+                'deleted admin user #' . $user->id,
+                [
+                    'subject_type' => User::class,
+                    'subject_id' => (string) $user->id,
+                    'reference' => (string) $user->id,
+                    'old_values' => json_encode($oldValues, JSON_INVALID_UTF8_SUBSTITUTE),
+                    'new_values' => json_encode([
+                        'deleted_at' => $user->deleted_at,
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+        }
+
+        return redirect()->route('users.index')->with('success', 'Admin user was deleted.');
+    }
+
+    private function recordUserDeletionRejection(User $user, string $reason): void
+    {
+        app(AuditTrail::class)->record(
+            'admin_user_deletion_rejected',
+            'rejected deletion of admin user #' . $user->id,
+            [
+                'subject_type' => User::class,
+                'subject_id' => (string) $user->id,
+                'reference' => (string) $user->id,
+                'new_values' => json_encode([
+                    'result' => 'rejected',
+                    'reason' => $reason,
+                ], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
     }
 
     public function filter(Request $request)
@@ -308,13 +432,15 @@ class UserController extends Controller
 
     public function apply_filter($param = null)
     {
-        $user = User::where('id',$param['id'])->first();
+        abort_unless(auth()->user()->has_access_to_audit_logs_module(), 403);
 
-        if(isset($param['order'])){
-            $logs = Logs::where('created_by',$param['id'])->orderBy($param['sort'],$param['order'])->paginate($param['pageLimit']);
-        } else {
-            $logs = Logs::where('created_by',$param['id'])->paginate($param['pageLimit']);
-        }
+        $user = User::findOrFail($param['id']);
+        $order = ($param['order'] ?? '') === 'asc' ? 'asc' : 'desc';
+        $pageLimit = min(100, max(10, (int) ($param['pageLimit'] ?? 10)));
+        $logs = AuditEvent::where(function ($query) use ($user) {
+            $query->where('actor_id', $user->id)
+                ->orWhere('session_owner_id', $user->id);
+        })->orderBy('occurred_at', $order)->paginate($pageLimit);
 
         return view('admin.users.profile',compact('user','logs','param'));
     }
@@ -325,16 +451,46 @@ class UserController extends Controller
         $ids = array_filter($ids);
 
         User::whereIn('id', $ids)->get()
-            ->each(function ($user) use ($request) {
-                $user->update([
-                    'is_active' => intval($request->status),
-                    'user_id'   => Auth::id(),
-                ]);
+            ->each(function (User $user) use ($request) {
+                $this->setUserActiveStatus($user, intval($request->status));
             });
 
         $status = $request->status == 1 ? 'activated' : 'deactivated';
 
         return back()->with('success', __('standard.users.status_success', ['status' => $status]));
     }    
+
+    private function integerListFromCsv($value): array
+    {
+        $values = array_filter(explode(',', (string) $value));
+
+        return array_map('intval', $values);
+    }
+
+    private function setUserActiveStatus(User $user, int $status): void
+    {
+        $oldStatus = (int) $user->is_active;
+        $user->update([
+            'is_active' => $status,
+            'user_id' => Auth::id(),
+        ]);
+
+        if ($oldStatus === $status) {
+            return;
+        }
+
+        $action = $status === 1 ? 'activated' : 'deactivated';
+        app(AuditTrail::class)->record(
+            'admin_user_' . $action,
+            $action . ' admin user #' . $user->id,
+            [
+                'subject_type' => User::class,
+                'subject_id' => (string) $user->id,
+                'reference' => (string) $user->id,
+                'old_values' => json_encode(['is_active' => $oldStatus]),
+                'new_values' => json_encode(['is_active' => $status]),
+            ]
+        );
+    }
 
 }

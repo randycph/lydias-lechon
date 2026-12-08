@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Product;
 
+use App\Services\AuditTrail;
+
 use App\Http\Controllers\Controller;
 use App\Helpers\ListingHelper;
 use App\Http\Requests\ProductRequest;
@@ -263,7 +265,7 @@ class ProductController extends Controller
 
         if ($request->has('addons') && count($request->addons) > 0) {
             // First, delete existing addons (clear old ones)
-            ProductAddon::where('product_id', $product->id)->delete();
+            app(AuditTrail::class)->deleteWhere(ProductAddon::where('product_id', $product->id));
     
             // Then, insert new addons
             foreach ($request->addons as $addonId) {
@@ -274,7 +276,7 @@ class ProductController extends Controller
             }
         } else {
             // If no addons selected, clear all existing addons
-            ProductAddon::where('product_id', $product->id)->delete();
+            app(AuditTrail::class)->deleteWhere(ProductAddon::where('product_id', $product->id));
         }
 
 //        if($colors <> $request->colors || $sizes <> $request->sizes){
@@ -323,7 +325,7 @@ class ProductController extends Controller
 
     public function update_tags($id,$tags)
     {
-        $delete = ProductTag::where('product_id',$id)->forceDelete();
+        $delete = app(AuditTrail::class)->forceDeleteWhere(ProductTag::where('product_id', $id));
 
         if($delete){
             foreach(explode(',',$tags) as $tag){
@@ -377,14 +379,14 @@ class ProductController extends Controller
     public function restore($id)
     {
         Product::withTrashed()->find($id)->update(['created_by' => Auth::id() ]);
-        Product::whereId($id)->restore();
+        app(AuditTrail::class)->restoreWhere(Product::whereId($id));
 
         return back()->with('success', __('standard.products.product.restore_product_success'));
     }
 
     public function change_status($id,$status)
     {
-        Product::where('id',$id)->update([
+        app(AuditTrail::class)->updateWhere(Product::where('id',$id), [
             'status' => $status,
             'created_by' => Auth::id()
         ]);
@@ -407,7 +409,7 @@ class ProductController extends Controller
         $products = explode("|", $request->products);
 
         foreach ($products as $product) {
-            $publish = Product::where('status', '!=', $request->status)->whereId($product)->update([
+            $publish = app(AuditTrail::class)->updateWhere(Product::where('status', '!=', $request->status)->whereId($product), [
                 'status'  => $request->status,
                 'created_by' => Auth::id()
             ]);
@@ -421,8 +423,8 @@ class ProductController extends Controller
         $products = explode("|",$request->products);
 
         foreach($products as $product){
-            Product::whereId($product)->update(['created_by' => Auth::id() ]);
-            Product::whereId($product)->delete();
+            app(AuditTrail::class)->updateWhere(Product::whereId($product), ['created_by' => Auth::id() ]);
+            app(AuditTrail::class)->deleteWhere(Product::whereId($product));
         }
 
         return back()->with('success', __('standard.products.product.multiple_delete_success'));
@@ -435,6 +437,18 @@ class ProductController extends Controller
 
             $newFile = $this->upload_file_to_temporary_storage($request->file('banner'));
 
+            app(AuditTrail::class)->record(
+                'product_image_uploaded',
+                'uploaded a temporary product image',
+                [
+                    'subject_type' => Product::class,
+                    'reference' => 'temporary product image',
+                    'new_values' => json_encode([
+                        'storage_directory' => dirname($newFile['path']),
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+
             return response()->json([
                 'status' => 'success',
                 'image_url' => $newFile['url'],
@@ -442,6 +456,11 @@ class ProductController extends Controller
                 'image_path' => $newFile['path'],
             ]);
         }
+
+        app(AuditTrail::class)->record(
+            'product_image_upload_failed',
+            'attempted a product image upload without a file'
+        );
 
         return response()->json([
             'status' => 'failed',
@@ -515,7 +534,25 @@ class ProductController extends Controller
     public function delete_temporary_product_folder()
     {
         $temporaryFolder = 'temporary_products'.auth()->id();
-        Storage::disk('public')->deleteDirectory($temporaryFolder);
+        $disk = Storage::disk('public');
+
+        if (!$disk->exists($temporaryFolder)) {
+            return;
+        }
+
+        $fileCount = count($disk->allFiles($temporaryFolder));
+
+        if ($fileCount > 0 && $disk->deleteDirectory($temporaryFolder)) {
+            app(AuditTrail::class)->record(
+                'temporary_product_images_cleared',
+                'removed temporary product images after saving a product',
+                [
+                    'new_values' => json_encode([
+                        'file_count' => $fileCount,
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+        }
     }
 
     public function set_order($products = [])

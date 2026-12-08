@@ -161,7 +161,9 @@
                                                     @endif
                                                 @endif
 
-                                                <a class="nav-link" target="_blank" href="{{ route('users.show', $user->id) }}" title="View User"><i data-feather="eye"></i></a>
+                                                @if (auth()->user()->has_access_to_audit_logs_module())
+                                                    <a class="nav-link" target="_blank" href="{{ route('settings.audit', ['user_id' => $user->id]) }}" title="View audit trail"><i data-feather="eye"></i></a>
+                                                @endif
 
 
                                                 @if($user->is_active == 1)
@@ -172,6 +174,21 @@
                                                     @if(auth()->user()->has_access_to_route('user.activate'))
                                                         <a class="nav-link activate_user" data-user_id="{{ $user->id }}" href="#" title="Activate User" data-toggle="modal" data-target="#modalUserActivate"><i data-feather="user-check"></i></a>
                                                     @endif
+                                                @endif
+
+                                                @if ((auth()->user()->is_an_admin() || auth()->user()->has_access_to_route('users.destroy'))
+                                                    && (int) $user->id !== (int) auth()->id())
+                                                    <form method="POST"
+                                                        action="{{ route('users.destroy', $user->id) }}"
+                                                        class="d-inline"
+                                                        onsubmit="return confirm('Delete this admin account? The account will be soft-deleted and its order history retained.');">
+                                                        @csrf
+                                                        @method('DELETE')
+                                                        <button type="submit" class="nav-link text-danger border-0 bg-transparent"
+                                                            title="Delete User" aria-label="Delete {{ $user->fullname }}">
+                                                            <i data-feather="trash-2"></i>
+                                                        </button>
+                                                    </form>
                                                 @endif
                                             </nav>
                                         </td>

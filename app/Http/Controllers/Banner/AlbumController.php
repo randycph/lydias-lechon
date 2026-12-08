@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Banner;
 
+use App\Services\AuditTrail;
+
 use App\Helpers\ListingHelper;
 use App\Http\Controllers\Controller;
 use App\Models\Album;
@@ -209,7 +211,7 @@ class AlbumController extends Controller
     {
         $albumIds = explode(',', request('ids'));
         if (sizeof($albumIds) > 0 ) {
-            $delete = Album::whereIn('id', $albumIds)->delete();
+            $delete = app(AuditTrail::class)->deleteWhere(Album::whereIn('id', $albumIds));
             if ($delete) {
                 return back()->with('success', __('standard.banner.delete_success'));
             }

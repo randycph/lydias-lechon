@@ -7,7 +7,7 @@ use Illuminate\Http\Request;
 use \App\EcommerceModel\SalesDetail;
 use \App\EcommerceModel\SalesHeader;
 use \App\EcommerceModel\Product;
-use \App\Models\Logs;
+use App\Models\AuditEvent;
 use App\Models\Role;
 use App\Models\UserBranch;
 use Carbon\CarbonPeriod;
@@ -20,7 +20,7 @@ class DashboardController extends Controller
 {
     public function index(Request $request)
     {
-        $logs = Logs::where('created_by',Auth::id())->orderBy('id','desc')->paginate(15);
+        $logs = AuditEvent::where('actor_id', Auth::id())->orderByDesc('id')->paginate(15);
 
         $cutoffDate = now()->addDays(3)->endOfDay();
         $today = now()->startOfDay();

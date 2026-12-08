@@ -22,6 +22,7 @@ use App\Http\Controllers\FrontendController;
 use App\Http\Controllers\GlobalSearchController;
 use App\Http\Controllers\Settings\UserController;
 use App\Http\Controllers\Settings\WebController;
+use App\Services\AuditTrail;
 use App\Http\Controllers\SizeController;
 use App\Mail\CartReminderMail;
 use App\Mail\OrderCancelledMail;
@@ -94,6 +95,8 @@ Route::get('auth/facebook', [FacebookController::class, 'redirectoFacebook'])->n
 Route::get('auth/facebook/callback', [FacebookController::class, 'handleFacebookCallback']);
 Route::get('auth/facebook/delete', [FacebookController::class, 'handleFacebookDelete']);
 Route::get('/search', [GlobalSearchController::class, 'search'])->name('global.search');
+Route::post('/audit/storefront-interaction', 'Settings\StorefrontAuditInteractionController@store')
+    ->name('audit.storefront.interaction');
 
 Route::post('/signup-store', [FrontendController::class, 'signupStore'])->name('signup.store');
 Route::post('save-personal-information', [FrontendController::class, 'savePersonalInformation'])->name('save-personal-information');
@@ -122,6 +125,15 @@ Route::post('/admin/login', function(Request $request) {
         if (Auth::attempt($credentials)) {
 
             $user = Auth::user();
+            app(\App\Services\AuditTrail::class)->record(
+                'admin_login_succeeded',
+                'signed in through the admin login page',
+                [
+                    'subject_type' => User::class,
+                    'subject_id' => (string) $user->id,
+                    'reference' => (string) $user->id,
+                ]
+            );
 
             if ($user->role_id == config('auth.driver_role_id') ) {
                 return redirect()->route('sales-transaction.driver_sales_transaction');
@@ -161,10 +173,20 @@ Route::post('/admin/login', function(Request $request) {
             return redirect()->intended('admin/dashboard');
         }
 
+        app(\App\Services\AuditTrail::class)->record(
+            'admin_login_failed',
+            'failed to sign in through the admin login page'
+        );
+
         return redirect()->back()->withErrors([
             'email' => 'The provided credentials do not match our records.',
         ]);
     } catch (\Exception $e) {
+        app(\App\Services\AuditTrail::class)->record(
+            'admin_login_error',
+            'admin login processing failed'
+        );
+
         return redirect()->back()->withErrors(['error' => 'An error occurred during login.']);
     }
     
@@ -352,6 +374,8 @@ Route::group(['middleware' => ['authenticated', 'cmsUserOnly']], function () {
     Route::get('/admin', function () { return redirect(route('dashboard')); })->name('admin');
     Route::get('/admin/dashboard', 'DashboardController@index')->name('dashboard');
     Route::get('/admin/ecommerce-dashboard', 'DashboardController@ecommerce')->name('ecom-dashboard');
+    Route::post('/admin/audit/report-action', 'Settings\AuditReportActionController@store')->name('audit.report.action');
+    Route::post('/admin/audit/interaction', 'Settings\AuditInteractionController@store')->name('audit.interaction');
 
     // Users
     Route::resource('/admin/users', 'Settings\UserController');
@@ -445,7 +469,8 @@ Route::group(['middleware' => ['authenticated', 'cmsUserOnly']], function () {
     Route::get('/admin/customers/search', [WebController::class, 'search'])->name('admin.customers.search');
 
     // Audit
-    Route::get('/admin/audit/index', 'Settings\LogsController@index')->name('settings.audit');
+    Route::get('/admin/audit/index', 'Settings\AuditTrailController@index')->name('settings.audit');
+    Route::get('/admin/audit/search-actors', 'Settings\AuditTrailController@searchActors')->name('audit.search-actors');
     Route::get('/admin/log-search/', 'Settings\LogsController@search')->name('logs.search');
     //
 
@@ -584,6 +609,7 @@ Route::group(['middleware' => ['authenticated', 'cmsUserOnly']], function () {
 
     Route::get('/admin/ajax/search-users', [ReportsController::class, 'searchUsers'])->name('ajax.search-users');
     Route::get('/admin/ajax/search-users-forecaster', [ReportsController::class, 'searchUsersForecaster'])->name('ajax.search-users-forecaster');
+    Route::get('/admin/ajax/search-external-users', [ReportsController::class, 'searchExternalUsers'])->name('ajax.search-external-users');
 
 
     //
@@ -943,6 +969,18 @@ Route::get('update-order-number', function() {
 
 Route::get('export-delivery-location', function() {
     $filename = 'deliverable_cities_' . now()->format('Y-m-d_His') . '.xlsx';
+
+    app(\App\Services\AuditTrail::class)->record(
+        'export_requested',
+        'requested a delivery locations export',
+        [
+            'reference' => 'deliverable cities',
+            'new_values' => json_encode([
+                'format' => 'xlsx',
+            ], JSON_INVALID_UTF8_SUBSTITUTE),
+        ]
+    );
+
     return Excel::download(new DeliverablecitiesExport, $filename);
 });
 
@@ -1118,12 +1156,38 @@ Route::get('paymaya-payment-check/{id}', function($id) {
         $data = $res->json();
 
         if (!$res->successful()) {
+            app(AuditTrail::class)->record(
+                'payment_provider_check_failed',
+                'checked Paymaya payment status and received an HTTP error for payment #'
+                    . $salesPayment->id,
+                [
+                    'subject_type' => SalesPayment::class,
+                    'subject_id' => (string) $salesPayment->id,
+                    'reference' => (string) $salesPayment->sales_header_id,
+                    'response_status' => $res->status(),
+                ]
+            );
+
             return response()->json([
                 'payment_status' => $data['paymentStatus'] ?? null,
                 'status' => $res->status(),
                 'message' => $res->body(),
             ], 500);
         }
+
+        app(AuditTrail::class)->record(
+            'payment_provider_checked',
+            'checked Paymaya payment status for payment #' . $salesPayment->id,
+            [
+                'subject_type' => SalesPayment::class,
+                'subject_id' => (string) $salesPayment->id,
+                'reference' => (string) $salesPayment->sales_header_id,
+                'new_values' => json_encode([
+                    'provider_status' => $data['status'] ?? null,
+                    'provider_payment_status' => $data['paymentStatus'] ?? null,
+                ], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
 
         return response()->json([
             'payment_status' => $data['paymentStatus'] ?? null,

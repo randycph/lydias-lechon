@@ -89,7 +89,7 @@
                             <tbody>
                             @foreach($logs as $log)
                                 <tr>
-                                    <td>{{ App\Models\Logs::getLogs($log->activity_type,$log->id) }} {{ Setting::date_for_listing($log->activity_date) }}</td>
+                                    <td>{{ $log->actor_name }} {{ $log->description }} ? {{ $log->occurred_at }}</td>
                                 </tr>
                             @endforeach
                             </tbody>
@@ -150,7 +150,7 @@
 				url += '&id='+uid+'&pageLimit='+$('#pageLimit').val();
 			url = url.substring(1, url.length);
 
-			window.location.href = "{{ route('user.activity.search') }}?"+url;
+			window.location.href = "{{ route('customer.activity.search') }}?"+url;
 
 		}
     </script>

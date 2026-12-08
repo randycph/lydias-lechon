@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Product;
 use App\EcommerceModel\Branch;
 use App\Models\Leftovers;
 use App\Models\Product;
+use App\Services\AuditTrail;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
 use App\Models\UserBranch;
@@ -122,7 +123,9 @@ class LeftoversController extends Controller
 
     public function update_all(Request $request)
     {
-        $los = Leftovers::where('branch_id',$request->branch)->where('date',$request->date)->forceDelete();
+        $los = app(AuditTrail::class)->forceDeleteWhere(
+            Leftovers::where('branch_id', $request->branch)->where('date', $request->date)
+        );
         for($x = 1; $x<=200; $x++){
             if(!empty($request->input('prod'.$x))){
                 $save = Leftovers::create([

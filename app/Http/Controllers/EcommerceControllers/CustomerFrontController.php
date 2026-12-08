@@ -11,7 +11,6 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use App\Helpers\Webfocus\Setting;
-use App\Models\ActivityLog;
 use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\Session;
 use App\Models\Page;
@@ -97,6 +96,16 @@ class CustomerFrontController extends Controller
             ]);   
         }
 
+        app(\App\Services\AuditTrail::class)->record(
+            'customer_account_created',
+            'created a customer account',
+            [
+                'subject_type' => User::class,
+                'subject_id' => (string) $user->id,
+                'reference' => (string) $user->id,
+            ]
+        );
+
         //Auth::login($user);
 
         return redirect(route('login'))->with('success_registration','Your registration has been successfull');
@@ -157,6 +166,16 @@ class CustomerFrontController extends Controller
 
             if (Auth::user()->registration_type == 'guest') {
                 Auth::logout();
+                app(\App\Services\AuditTrail::class)->record(
+                    'login_rejected',
+                    'rejected sign-in for a guest-only account',
+                    [
+                        'actor_id' => null,
+                        'actor_name' => 'Guest',
+                        'session_owner_id' => null,
+                    ]
+                );
+
                 return back()->with('error', __('auth.login.inactive_account'));
             }
 
@@ -195,28 +214,15 @@ class CustomerFrontController extends Controller
             }
 
 
-            ActivityLog::create([
-                'created_by' => Auth::id(),
-                'activity_type' => 'login',
-                'dashboard_activity' => 'login',
-                'activity_desc' => $request->ip(),
-                'activity_date' => date('Y-m-d H:i:s'),
-                'reference' => url()->current()
-            ]);
-
-            $sessionId = $request->session()->getId();
-
-            ActivityLog::where('session_id', $sessionId)
-                ->whereNull('session_owner_id')
-                ->update([
-                    'session_owner_id' => Auth::id(),
-                    'created_by' => Auth::id(),
-                ]);
-
             $redirectTo = $request->input('redirect') ?? route('my-account');
             return redirect()->intended($redirectTo);
         } else {
             // Auth::logout();
+            app(\App\Services\AuditTrail::class)->record(
+                'customer_login_failed',
+                'failed to sign in through the storefront login page'
+            );
+
             return back()->with('error', __('auth.login.incorrect_input'))->withErrors(['email' => 'Invalid credentials.']);
         }
     }

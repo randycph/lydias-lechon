@@ -1,6 +1,8 @@
 <?php
 
 namespace App\Http\Controllers\Settings;
+
+use App\Services\AuditTrail;
 use App\Helpers\Webfocus\Setting;
 use App\Mail\UpdatePasswordMail;
 use Illuminate\Http\Request;
@@ -105,6 +107,18 @@ class AccountController extends Controller
         $is_updated = auth()->user()->update($updateData);
 
         if($is_updated){
+            app(AuditTrail::class)->record(
+                isset($updateData['avatar']) ? 'admin_profile_avatar_updated' : 'admin_profile_updated',
+                isset($updateData['avatar'])
+                    ? 'updated admin profile and avatar'
+                    : 'updated admin profile',
+                [
+                    'subject_type' => User::class,
+                    'subject_id' => (string) auth()->id(),
+                    'reference' => (string) auth()->id(),
+                ]
+            );
+
             return back()->with('success', __('standard.settings.account.update_success'));
         } else {
             return back()->with('error', __('standard.settings.account.update_failed'));
@@ -135,6 +149,16 @@ class AccountController extends Controller
         ]);
 
         if($is_updated){
+            app(AuditTrail::class)->record(
+                'admin_account_email_updated',
+                'updated account email address',
+                [
+                    'subject_type' => User::class,
+                    'subject_id' => (string) auth()->id(),
+                    'reference' => (string) auth()->id(),
+                ]
+            );
+
             return redirect(route('account.logout'))->with('success', __('standard.settings.account.update_email'));
         } else {
             return back()->with('error', __('standard.settings.account.update_email_failed'));
@@ -165,6 +189,16 @@ class AccountController extends Controller
         $is_updated = $user->update(['password' => \Hash::make($request->confirm_password, array('rounds'=>12))]);
 
         if ($is_updated) {
+            app(AuditTrail::class)->record(
+                'admin_account_password_changed',
+                'changed account password',
+                [
+                    'subject_type' => User::class,
+                    'subject_id' => (string) $user->id,
+                    'reference' => (string) $user->id,
+                ]
+            );
+
             \Mail::to($user->email)->send(new UpdatePasswordMail(Setting::info(), $user));
             Auth::logout();
             return redirect('login')->with('success', 'Password successfully change. To login again, please use your new password!');

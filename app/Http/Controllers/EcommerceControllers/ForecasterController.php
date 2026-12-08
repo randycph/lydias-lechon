@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\EcommerceControllers;
 
+use App\Services\AuditTrail;
+
 use App\Models\Permission;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
@@ -176,14 +178,29 @@ class ForecasterController extends Controller
 
     public function assign_to_production_branch($joId,$request)
     {
-        ProductionOrder::create([
+        $productionOrder = ProductionOrder::create([
             'branch_id' => $request->branch_id,
             'joborder_id' => $joId,
             'delivery_date' => $request->delivery_date.' '.$request->delivery_time,
             'schedule_type' => $request->schedule_type
         ]);
 
-        SalesDetail::where('id',$request->sales_id)->update(['Joborder_id' => $joId]);
+        app(AuditTrail::class)->updateWhere(
+            SalesDetail::where('id', $request->sales_id),
+            ['Joborder_id' => $joId]
+        );
+
+        $jobOrder = JobOrder::find($joId);
+        app(AuditTrail::class)->record(
+            'order_forecast',
+            'forecast order #' . ($jobOrder->sales_number ?? $request->sales_id)
+                . ' to production branch #' . $request->branch_id,
+            [
+                'subject_type' => ProductionOrder::class,
+                'subject_id' => (string) $productionOrder->id,
+                'reference' => $jobOrder->sales_number ?? (string) $request->sales_id,
+            ]
+        );
     }
     /**
      * Display the specified resource.
@@ -256,16 +273,35 @@ class ForecasterController extends Controller
             'reason' => 'required'
         ])->validate();
         $sales_data = SalesHeader::whereId($request->order_id)->first();
-        $update = SalesHeader::whereId($request->order_id)->update([
+        $update = app(AuditTrail::class)->updateWhere(SalesHeader::whereId($request->order_id), [
             'instruction' => $sales_data->instruction.' TRANSACTION CANCELLED ('.$request->reason.')',
             'status' => 'CANCELLED'
         ]);
+
+        if ($update > 0) {
+            app(AuditTrail::class)->record(
+                'forecast_order_cancelled',
+                'cancelled forecast transaction #' . $sales_data->order_number,
+                [
+                    'subject_type' => SalesHeader::class,
+                    'subject_id' => (string) $sales_data->id,
+                    'reference' => (string) $sales_data->order_number,
+                    'old_values' => json_encode([
+                        'status' => $sales_data->status,
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                    'new_values' => json_encode([
+                        'status' => 'CANCELLED',
+                        'cancel_reason' => $request->reason,
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+        }
 
         if ($sales_data?->user?->email) {
             Mail::to($sales_data?->user?->email)->send(new ManualOrderCancelledByAdminMail($sales_data));
         }
 
-        $delete = SalesHeader::whereId($request->order_id)->delete();
+        $delete = app(AuditTrail::class)->deleteWhere(SalesHeader::whereId($request->order_id));
         // $data = JobOrder::where('id',$request->order_id)->update([
         //     'status' => 'Cancelled',
         // ]);
@@ -290,14 +326,56 @@ class ForecasterController extends Controller
             'qty' => 'required'
         ])->validate();
 
-        ProductionOrder::where('id',$request->order_id)->update(['qty' => $request->qty]);
+        $productionOrder = ProductionOrder::find($request->order_id);
+        $oldQuantity = $productionOrder?->qty;
+        $affected = app(AuditTrail::class)->updateWhere(
+            ProductionOrder::where('id', $request->order_id),
+            ['qty' => $request->qty]
+        );
+
+        if ($affected > 0) {
+            app(AuditTrail::class)->record(
+                'forecast_quantity_updated',
+                'updated forecast quantity for production order #' . $productionOrder->id,
+                [
+                    'subject_type' => ProductionOrder::class,
+                    'subject_id' => (string) $productionOrder->id,
+                    'reference' => (string) $productionOrder->id,
+                    'old_values' => json_encode(['qty' => $oldQuantity], JSON_INVALID_UTF8_SUBSTITUTE),
+                    'new_values' => json_encode(['qty' => $request->qty], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+        }
 
         return back()->with('success', __('standard.forecaster.order_update_success'));
     }
 
     public function branch_cancel_order(Request $request)
     {
-        ProductionOrder::where('id',$request->order_id)->delete();
+        $productionOrder = ProductionOrder::with('jobOrder_details')->find($request->order_id);
+        $affected = app(AuditTrail::class)->deleteWhere(ProductionOrder::where('id', $request->order_id));
+
+        if ($affected > 0) {
+            $reference = $productionOrder?->jobOrder_details?->sales_number
+                ?? (string) $productionOrder->id;
+            app(AuditTrail::class)->record(
+                'forecast_assignment_cancelled',
+                'cancelled forecast assignment for transaction #' . $reference,
+                [
+                    'subject_type' => ProductionOrder::class,
+                    'subject_id' => (string) $productionOrder->id,
+                    'reference' => (string) $reference,
+                    'old_values' => json_encode([
+                        'branch_id' => $productionOrder->branch_id,
+                        'delivery_date' => $productionOrder->delivery_date,
+                        'deleted_at' => null,
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                    'new_values' => json_encode([
+                        'deleted_at' => now(),
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+        }
 
         return back()->with('success', __('standard.forecaster.branch_cancel_order_success'));
     }
@@ -322,16 +400,40 @@ class ForecasterController extends Controller
     }
 
     public function remove($id){
-        
-        $production_order = ProductionOrder::find($id);
+        $production_order = ProductionOrder::with('jobOrder_details')->find($id);
+        $jobOrder = JobOrder::find($production_order->joborder_id);
+        $previousJobOrderStatus = $jobOrder->status;
+        $reference = $jobOrder->sales_number ?: $jobOrder->jo_number;
 
         if($production_order->jobOrder_details->jo_category == 'Order'){
-            SalesDetail::where('joborder_id',$production_order->joborder_id)->update(['joborder_id' => 0]);
+            app(AuditTrail::class)->updateWhere(
+                SalesDetail::where('joborder_id', $production_order->joborder_id),
+                ['joborder_id' => 0]
+            );
         }
 
-        JobOrder::find($production_order->joborder_id)->update(['status' => 'Cancelled']);
+        $jobOrder->update(['status' => 'Cancelled']);
         $production_order->delete();
-        JobOrder::find($production_order->joborder_id)->delete();
+        $jobOrder->delete();
+
+        app(AuditTrail::class)->record(
+            'forecast_order_removed',
+            'removed forecast order #' . $reference,
+            [
+                'subject_type' => ProductionOrder::class,
+                'subject_id' => (string) $production_order->id,
+                'reference' => (string) $reference,
+                'old_values' => json_encode([
+                    'production_order_deleted_at' => null,
+                    'job_order_status' => $previousJobOrderStatus,
+                ], JSON_INVALID_UTF8_SUBSTITUTE),
+                'new_values' => json_encode([
+                    'production_order_deleted_at' => $production_order->deleted_at,
+                    'job_order_status' => $jobOrder->status,
+                    'job_order_deleted_at' => $jobOrder->deleted_at,
+                ], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
 
         return back()->with('success', __('standard.forecaster.remove_order_success'));
     }
@@ -341,7 +443,30 @@ class ForecasterController extends Controller
         $orders = explode("|",$request->orders);
 
         foreach($orders as $order){
-            JobOrder::whereId($order)->update(['status' => 'Cancelled' ]);
+            $jobOrder = JobOrder::find($order);
+            if (!$jobOrder) {
+                continue;
+            }
+
+            $previousStatus = $jobOrder->status;
+            $affected = app(AuditTrail::class)->updateWhere(
+                JobOrder::whereId($order),
+                ['status' => 'Cancelled']
+            );
+
+            if ($affected > 0) {
+                app(AuditTrail::class)->record(
+                    'forecast_job_order_cancelled',
+                    'cancelled forecast job order #' . $jobOrder->jo_number,
+                    [
+                        'subject_type' => JobOrder::class,
+                        'subject_id' => (string) $jobOrder->id,
+                        'reference' => (string) $jobOrder->jo_number,
+                        'old_values' => json_encode(['status' => $previousStatus], JSON_INVALID_UTF8_SUBSTITUTE),
+                        'new_values' => json_encode(['status' => 'Cancelled'], JSON_INVALID_UTF8_SUBSTITUTE),
+                    ]
+                );
+            }
         }
 
         return back()->with('success', __('standard.forecaster.multiple_remove_order_success'));

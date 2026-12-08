@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\MailingList;
 
+use App\Services\AuditTrail;
+
 use App\Helpers\ListingHelper;
 use App\Models\Permission;
 use App\Helpers\Webfocus\Setting;
@@ -155,7 +157,7 @@ class SubscriberController extends Controller
         $ids = explode(',', $data['ids']);
         $status = (empty($data['is_active'])) ? 0 : 1;
 
-        Subscriber::whereIn('id', $ids)->update(['is_active' => $status]);
+        app(AuditTrail::class)->updateWhere(Subscriber::whereIn('id', $ids), ['is_active' => $status]);
 
         return redirect()->route('mailing-list.subscribers.index')->with('success', 'The subscriber/s has been updated.');
     }

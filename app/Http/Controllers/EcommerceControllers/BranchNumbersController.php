@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\EcommerceControllers;
 
+use App\Services\AuditTrail;
+
 use App\Models\BranchNumbers;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
@@ -35,7 +37,7 @@ class BranchNumbersController extends Controller
     }
 
     public function delete(Request $request){
-        BranchNumbers::whereId($request->con_id)->delete();
+        app(AuditTrail::class)->deleteWhere(BranchNumbers::whereId($request->con_id));
         return back()->with('success','Successfully deleted contact number!');
     }
 

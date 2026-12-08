@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\News;
 
+use App\Services\AuditTrail;
+
 use App\Models\ArticleTag;
 use App\Helpers\ListingHelper;
 use App\Helpers\ModelHelper;
@@ -290,8 +292,7 @@ class ArticleController extends Controller
             $slug = Page::convert_to_slug($request->news_title);
         }
 
-        $publish = Article::whereId($request->id)
-            ->update([
+        $publish = app(AuditTrail::class)->updateWhere(Article::whereId($request->id), [
                 'slug' => $slug,
                 'name' => $request->news_title,
                 'date' => $request->date,
@@ -374,9 +375,9 @@ class ArticleController extends Controller
         logger($pages);
         foreach($pages as $page){
 
-            $publish = Article::where('status','!=',$request->status)
-            ->whereId($page)
-            ->update([
+            $publish = app(AuditTrail::class)->updateWhere(
+                Article::where('status', '!=', $request->status)->whereId($page),
+                [
                 'status' => $request->status
             ]);
 
@@ -393,9 +394,9 @@ class ArticleController extends Controller
         foreach($pages as $page){
             $news = Article::whereId($page);
 
-            $news->update(['status' => 'PRIVATE']);
+            app(AuditTrail::class)->updateWhere(clone $news, ['status' => 'PRIVATE']);
 
-            $news->delete();
+            app(AuditTrail::class)->deleteWhere($news);
         }
 
         return back()->with('success',  __('standard.news.article.delete_success'));
@@ -404,7 +405,7 @@ class ArticleController extends Controller
 
     public function restore($page){
 
-        $restorePage = Article::whereId($page)->restore();
+        $restorePage = app(AuditTrail::class)->restoreWhere(Article::whereId($page));
 
         return back()->with('success', __('standard.news.article.restore_success'));
     }
