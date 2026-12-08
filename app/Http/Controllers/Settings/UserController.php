@@ -160,9 +160,37 @@ class UserController extends Controller
             }
         }
 
+        app(AuditTrail::class)->record(
+            'admin_user_created',
+            'created an admin user account',
+            [
+                'subject_type' => User::class,
+                'subject_id' => (string) $user->id,
+                'reference' => (string) $user->id,
+                'new_values' => json_encode([
+                    'role_id' => $user->role_id,
+                    'production_branch_ids' => $request->production_branch_id ?? [],
+                    'branch_ids' => $request->branches ?? [],
+                ], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
+
         try {
             $user->send_reset_temporary_password_email();
         } catch (\Exception $e) {
+            app(AuditTrail::class)->record(
+                'user_activation_email_failed',
+                'failed to submit the new user activation email',
+                [
+                    'subject_type' => User::class,
+                    'subject_id' => (string) $user->id,
+                    'reference' => (string) $user->id,
+                    'new_values' => json_encode([
+                        'error_type' => class_basename($e),
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+
             return redirect()->route('users.index')->with('error', 'Failed to send email. Please contact the administrator.');
         }
 
