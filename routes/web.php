@@ -22,6 +22,7 @@ use App\Http\Controllers\FrontendController;
 use App\Http\Controllers\GlobalSearchController;
 use App\Http\Controllers\Settings\UserController;
 use App\Http\Controllers\Settings\WebController;
+use App\Services\AuditTrail;
 use App\Http\Controllers\SizeController;
 use App\Mail\CartReminderMail;
 use App\Mail\OrderCancelledMail;
@@ -1154,12 +1155,38 @@ Route::get('paymaya-payment-check/{id}', function($id) {
         $data = $res->json();
 
         if (!$res->successful()) {
+            app(AuditTrail::class)->record(
+                'payment_provider_check_failed',
+                'checked Paymaya payment status and received an HTTP error for payment #'
+                    . $salesPayment->id,
+                [
+                    'subject_type' => SalesPayment::class,
+                    'subject_id' => (string) $salesPayment->id,
+                    'reference' => (string) $salesPayment->sales_header_id,
+                    'response_status' => $res->status(),
+                ]
+            );
+
             return response()->json([
                 'payment_status' => $data['paymentStatus'] ?? null,
                 'status' => $res->status(),
                 'message' => $res->body(),
             ], 500);
         }
+
+        app(AuditTrail::class)->record(
+            'payment_provider_checked',
+            'checked Paymaya payment status for payment #' . $salesPayment->id,
+            [
+                'subject_type' => SalesPayment::class,
+                'subject_id' => (string) $salesPayment->id,
+                'reference' => (string) $salesPayment->sales_header_id,
+                'new_values' => json_encode([
+                    'provider_status' => $data['status'] ?? null,
+                    'provider_payment_status' => $data['paymentStatus'] ?? null,
+                ], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
 
         return response()->json([
             'payment_status' => $data['paymentStatus'] ?? null,

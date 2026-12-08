@@ -323,7 +323,9 @@ class AuditTrail
         }
 
         foreach ($route->parameters() as $key => $value) {
-            if (is_scalar($value) && preg_match('/token|secret|password|signature/i', $key)) {
+            $isPaymentReceipt = $request->routeIs('paymaya.payment.check') && $key === 'id';
+            if (is_scalar($value)
+                && ($isPaymentReceipt || preg_match('/token|secret|password|signature/i', $key))) {
                 $url = str_replace([(string) $value, rawurlencode((string) $value)], '[REDACTED]', $url);
             }
         }
