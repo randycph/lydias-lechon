@@ -94,6 +94,8 @@ Route::get('auth/facebook', [FacebookController::class, 'redirectoFacebook'])->n
 Route::get('auth/facebook/callback', [FacebookController::class, 'handleFacebookCallback']);
 Route::get('auth/facebook/delete', [FacebookController::class, 'handleFacebookDelete']);
 Route::get('/search', [GlobalSearchController::class, 'search'])->name('global.search');
+Route::post('/audit/storefront-interaction', 'Settings\StorefrontAuditInteractionController@store')
+    ->name('audit.storefront.interaction');
 
 Route::post('/signup-store', [FrontendController::class, 'signupStore'])->name('signup.store');
 Route::post('save-personal-information', [FrontendController::class, 'savePersonalInformation'])->name('save-personal-information');

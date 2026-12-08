@@ -9,6 +9,12 @@ class AuditLogout
 {
     public function handle(Logout $event): void
     {
+        if (request()->routeIs('customer-front.customer_login')
+            && $event->user
+            && $event->user->registration_type === 'guest') {
+            return;
+        }
+
         if (!$event->user) {
             return;
         }

@@ -709,5 +709,12 @@
 
 
 
+    <script
+        id="audit-storefront-interactions"
+        src="{{ asset('scripts/audit/storefront-interactions.js') }}"
+        data-url="{{ route('audit.storefront.interaction') }}"
+        data-page="{{ optional(request()->route())->getName() ?: 'storefront.page' }}"
+        defer
+    ></script>
 </body>
 </html>

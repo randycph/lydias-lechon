@@ -10,6 +10,13 @@ class LinkAuditSession
 {
     public function handle(Login $event): void
     {
+        $isRejectedGuestCustomerLogin = request()->routeIs('customer-front.customer_login')
+            && $event->user->registration_type === 'guest';
+
+        if ($isRejectedGuestCustomerLogin) {
+            return;
+        }
+
         if (request()->hasSession() && request()->session()->has('audit_journey_id')) {
             AuditEvent::where('session_id', request()->session()->get('audit_journey_id'))
                 ->whereNull('session_owner_id')

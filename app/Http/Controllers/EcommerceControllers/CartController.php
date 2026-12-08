@@ -1829,6 +1829,25 @@ if (!empty($couponsList)) {
 
         $salesHeader->refresh();
 
+        app(AuditTrail::class)->record(
+            $editingSalesHeaderId ? 'order_updated' : 'order_placed',
+            ($editingSalesHeaderId ? 'updated order #' : 'placed order #') . $salesHeader->order_number,
+            [
+                'subject_type' => SalesHeader::class,
+                'subject_id' => (string) $salesHeader->id,
+                'reference' => (string) $salesHeader->order_number,
+                'new_values' => json_encode([
+                    'gross_amount' => $salesHeader->gross_amount,
+                    'discount_amount' => $salesHeader->discount_amount,
+                    'delivery_fee_amount' => $salesHeader->delivery_fee_amount,
+                    'net_amount' => $salesHeader->net_amount,
+                    'payment_status' => $salesHeader->payment_status,
+                    'delivery_type' => $salesHeader->delivery_type,
+                    'forecast_date' => $salesHeader->forecast_date,
+                ], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
+
         // =============================
         // 13. CLEAR CART
         // =============================
@@ -1954,6 +1973,21 @@ if (!empty($couponsList)) {
                 'signature' => $sign,
                 'order_number' => $salesHeader->order_number
             ]);
+
+            app(AuditTrail::class)->record(
+                'payment_started',
+                'started IPAY payment for transaction #' . $salesHeader->order_number,
+                [
+                    'subject_type' => SalesPayment::class,
+                    'subject_id' => (string) $save_payment->id,
+                    'reference' => (string) $salesHeader->order_number,
+                    'new_values' => json_encode([
+                        'payment_type' => 'IPAY',
+                        'amount' => $amount,
+                        'status' => 'PENDING',
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
 
         return;
     }

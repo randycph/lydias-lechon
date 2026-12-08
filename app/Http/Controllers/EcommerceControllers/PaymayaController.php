@@ -90,6 +90,11 @@ class PaymayaController extends Controller
             $paidAmount = (float)
                 $data['paymentDetails']['responses']['efs']['amount']['total']['value'];
 
+            $oldPaymentValues = [
+                'amount' => $salesPayment->amount,
+                'status' => $salesPayment->status,
+            ];
+
             // =========================
             // UPDATE PAYMENT RECORD
             // =========================
@@ -97,6 +102,24 @@ class PaymayaController extends Controller
                 'amount' => $paidAmount,
                 'status' => 'PAID',
             ]);
+
+            app(AuditTrail::class)->record(
+                'payment_confirmed',
+                'Paymaya confirmed payment for transaction #' . $salesHeader->order_number,
+                [
+                    'actor_id' => null,
+                    'actor_name' => 'Paymaya',
+                    'session_owner_id' => null,
+                    'subject_type' => SalesPayment::class,
+                    'subject_id' => (string) $salesPayment->id,
+                    'reference' => (string) $salesHeader->order_number,
+                    'old_values' => json_encode($oldPaymentValues, JSON_INVALID_UTF8_SUBSTITUTE),
+                    'new_values' => json_encode([
+                        'amount' => $paidAmount,
+                        'status' => 'PAID',
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
 
             // =========================
             // CONFIRM MAIN SALES
@@ -232,10 +255,32 @@ class PaymayaController extends Controller
                 }
                 else{
                     if($payment->status <> 'PAID'){
+                        $oldPaymentValues = [
+                            'amount' => $payment->amount,
+                            'status' => $payment->status,
+                        ];
                         $update_payment = app(AuditTrail::class)->updateWhere(SalesPayment::where('receipt_number', $request->id), [
                             'amount' => $request->amount,
                             'status' => 'PAID'
                         ]);
+                        $payment->refresh();
+                        app(AuditTrail::class)->record(
+                            'payment_confirmed',
+                            'Paymaya confirmed payment for transaction #' . $payment->sales->order_number,
+                            [
+                                'actor_id' => null,
+                                'actor_name' => 'Paymaya',
+                                'session_owner_id' => null,
+                                'subject_type' => SalesPayment::class,
+                                'subject_id' => (string) $payment->id,
+                                'reference' => (string) $payment->sales->order_number,
+                                'old_values' => json_encode($oldPaymentValues, JSON_INVALID_UTF8_SUBSTITUTE),
+                                'new_values' => json_encode([
+                                    'amount' => $payment->amount,
+                                    'status' => $payment->status,
+                                ], JSON_INVALID_UTF8_SUBSTITUTE),
+                            ]
+                        );
                         if ($payment->sales_header_id) {
                             $sale = SalesHeader::find($payment->sales_header_id);
                             $sale->isConfirm = 1;
@@ -318,6 +363,21 @@ class PaymayaController extends Controller
             $update_payment = $payment->update([
                 'receipt_number' => $checkoutId['checkoutId']
             ]);
+
+            app(AuditTrail::class)->record(
+                'payment_started',
+                'started Paymaya payment for transaction #' . $sales->order_number,
+                [
+                    'subject_type' => SalesPayment::class,
+                    'subject_id' => (string) $payment->id,
+                    'reference' => (string) $sales->order_number,
+                    'new_values' => json_encode([
+                        'payment_type' => 'Paymaya',
+                        'amount' => $payment->amount,
+                        'status' => 'PENDING',
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
             
             return Redirect::to($checkoutId['redirectUrl']);
         } catch (\Throwable $th) {

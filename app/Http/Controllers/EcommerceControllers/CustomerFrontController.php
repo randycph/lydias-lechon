@@ -157,6 +157,16 @@ class CustomerFrontController extends Controller
 
             if (Auth::user()->registration_type == 'guest') {
                 Auth::logout();
+                app(\App\Services\AuditTrail::class)->record(
+                    'login_rejected',
+                    'rejected sign-in for a guest-only account',
+                    [
+                        'actor_id' => null,
+                        'actor_name' => 'Guest',
+                        'session_owner_id' => null,
+                    ]
+                );
+
                 return back()->with('error', __('auth.login.inactive_account'));
             }
 

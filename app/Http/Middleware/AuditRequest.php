@@ -21,6 +21,8 @@ class AuditRequest
             'cart.remove',
             'cart.remove_product',
             'cart.front.batch_update',
+            'cart.temp_sales',
+            'customer-front.customer_login',
         ];
         $trackGuestCart = $request->hasSession()
             && !auth()->check()
@@ -57,7 +59,11 @@ class AuditRequest
             && !$request->ajax();
         $isAction = !$isPage && !$request->isMethod('HEAD');
 
-        if (($isPage || $isAction) && !$request->routeIs('audit.report.action', 'audit.interaction')) {
+        if (($isPage || $isAction) && !$request->routeIs(
+            'audit.report.action',
+            'audit.interaction',
+            'audit.storefront.interaction'
+        )) {
             $route = $request->route();
             $action = $route ? $route->getActionName() : 'unknown action';
             $description = $isPage

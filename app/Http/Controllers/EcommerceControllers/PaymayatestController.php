@@ -316,6 +316,21 @@ class PaymayatestController extends Controller
             $update_payment = $payment->update([
                 'receipt_number' => $checkoutId['checkoutId']
             ]);
+
+            app(AuditTrail::class)->record(
+                'payment_started',
+                'started Paymaya test payment for transaction #' . $sales->order_number,
+                [
+                    'subject_type' => SalesPayment::class,
+                    'subject_id' => (string) $payment->id,
+                    'reference' => (string) $sales->order_number,
+                    'new_values' => json_encode([
+                        'payment_type' => 'Paymaya',
+                        'amount' => $payment->amount,
+                        'status' => 'PENDING',
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
             
             return Redirect::to($checkoutId['redirectUrl']);
         } catch (\Throwable $th) {
