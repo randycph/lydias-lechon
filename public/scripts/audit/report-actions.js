@@ -22,6 +22,8 @@
             return;
         }
 
+        button.setAttribute('data-audit-ignore', '');
+
         const body = new URLSearchParams({
             action: action,
             report: config.dataset.report,
