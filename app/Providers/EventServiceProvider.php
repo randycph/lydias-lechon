@@ -51,6 +51,9 @@ class EventServiceProvider extends ServiceProvider
         \Illuminate\Auth\Events\Logout::class => [
             \App\Listeners\AuditLogout::class,
         ],
+        \Illuminate\Auth\Events\PasswordReset::class => [
+            \App\Listeners\AuditPasswordReset::class,
+        ],
         \Illuminate\Auth\Events\Login::class => [
             \App\Listeners\BindSessionActivityToUser::class,
             \App\Listeners\LinkAuditSession::class,

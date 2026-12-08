@@ -292,6 +292,9 @@ class PaymayatestController extends Controller
 
     public function pay(Request $request)
     {        
+        $sales = null;
+        $payment = null;
+
         try {
             $sales = SalesHeader::with('items')->where('id', $request->sales_header_id)->first();
 
@@ -312,6 +315,12 @@ class PaymayatestController extends Controller
             ]);
 
             $checkoutId = $this->get_checkoutId($request, $payment);
+
+            if (!is_array($checkoutId)
+                || empty($checkoutId['checkoutId'])
+                || empty($checkoutId['redirectUrl'])) {
+                throw new \RuntimeException('Paymaya did not return a checkout URL.');
+            }
 
             $update_payment = $payment->update([
                 'receipt_number' => $checkoutId['checkoutId']
@@ -335,6 +344,25 @@ class PaymayatestController extends Controller
             return Redirect::to($checkoutId['redirectUrl']);
         } catch (\Throwable $th) {
             logger('PAYMAYA ERROR:', ['error' => $th->getMessage()]);
+
+            if ($payment instanceof SalesPayment && $sales) {
+                app(AuditTrail::class)->record(
+                    'payment_handoff_failed',
+                    'could not start Paymaya test checkout for transaction #' . $sales->order_number,
+                    [
+                        'subject_type' => SalesPayment::class,
+                        'subject_id' => (string) $payment->id,
+                        'reference' => (string) $sales->order_number,
+                        'new_values' => json_encode([
+                            'payment_type' => 'Paymaya',
+                            'amount' => $payment->amount,
+                            'status' => $payment->status,
+                            'failure_stage' => 'provider_checkout',
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                    ]
+                );
+            }
+
             return Redirect::back()->withErrors(['error' => 'An error occurred while processing your payment. Please try again later.']);
         }
     }

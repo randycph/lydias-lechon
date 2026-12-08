@@ -322,16 +322,57 @@ class CheckoutController extends Controller
                 if ($_sign == $ServiceResponseWPF->application->signature) {
                     if ($responseStatus->response_code == "GR001" || $responseStatus->response_code == "GR002") {
                         //SUCCESS TRANSACTION
-                        $sales = SalesHeader::where('order_number', $application->request_id);
+                        $sales = SalesHeader::where('order_number', $application->request_id)->first();
                         if ($sales) {
-                            app(AuditTrail::class)->updateWhere($sales, [
+                            $oldValues = [
+                                'status' => $sales->status,
+                                'payment_status' => $sales->payment_status,
+                                'delivery_status' => $sales->delivery_status,
+                            ];
+                            $affected = app(AuditTrail::class)->updateWhere(
+                                SalesHeader::whereKey($sales->id),
+                                [
                                 'status' => 'PAID',
                                 'response_code' => $body,
                                 'delivery_status' => 'Processing Stock'
-                            ]);
+                                ]
+                            );
+
+                            if ($affected > 0) {
+                                app(AuditTrail::class)->record(
+                                    'payment_provider_result',
+                                    'Paynamics reported a successful result for transaction #' . $sales->order_number,
+                                    [
+                                        'actor_id' => null,
+                                        'actor_name' => 'Paynamics callback',
+                                        'session_owner_id' => null,
+                                        'subject_type' => SalesHeader::class,
+                                        'subject_id' => (string) $sales->id,
+                                        'reference' => (string) $sales->order_number,
+                                        'old_values' => json_encode($oldValues, JSON_INVALID_UTF8_SUBSTITUTE),
+                                        'new_values' => json_encode([
+                                            'status' => 'PAID',
+                                            'payment_status' => $sales->payment_status,
+                                            'delivery_status' => 'Processing Stock',
+                                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                                    ]
+                                );
+                            }
                         }
                     } else {
-                        //FAILED TRANSACTION
+                        app(AuditTrail::class)->record(
+                            'payment_provider_result',
+                            'Paynamics reported a failed result for transaction #' . $application->request_id,
+                            [
+                                'actor_id' => null,
+                                'actor_name' => 'Paynamics callback',
+                                'session_owner_id' => null,
+                                'reference' => (string) $application->request_id,
+                                'new_values' => json_encode([
+                                    'response_code' => (string) $responseStatus->response_code,
+                                ], JSON_INVALID_UTF8_SUBSTITUTE),
+                            ]
+                        );
                     }
                 } else {
                     echo "</br>INVALID SIGNATURE";

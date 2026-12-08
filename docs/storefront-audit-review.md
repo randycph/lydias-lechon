@@ -6,16 +6,24 @@ This checklist records code coverage for the public storefront paths reviewed so
 
 - Storefront GET page visits and non-page requests use the separate audit trail. Safe URLs omit query strings and other request payloads.
 - Browser-reported storefront control clicks and form submissions record a page route and control label. Form values, passwords, and payment credentials are not sent. Browser events represent attempted interactions and can be lost if the request fails.
+- The shared interaction tracker is included in both the public storefront layout and the separate kiosk layout.
 - Guest cart mutations record product, quantity, price, and paella selections before and after the cart change. Saving an order captures the guest session cart clearing; signed-in database cart changes retain their model audit events.
 - Successful storefront login links the guest journey to the user. A guest-only account sign-in is recorded as rejected and does not link the journey or create successful login/logout events.
 - New and edited storefront orders receive a named event with order number, amounts, payment status, delivery type, and forecast date. Field-level model changes remain separately available for before-and-after values.
-- IPAY and Paymaya checkout initiation receive named pending-payment events. Paymaya payment confirmation records the provider as the actor and captures the prior and resulting payment status and amount.
-- Maya failure and cancellation return or webhook signals are recorded separately from payment status changes. A signal does not itself prove a settled or refunded payment.
+- IPAY and Paymaya checkout initiation receive named pending-payment events. Paymaya's API lookup records a provider-reported result and captures the prior and resulting payment status and amount.
+- Maya failure, cancellation, expiry, and checkout callbacks are recorded separately from payment status changes. Callback signatures are not verified by the reviewed handlers; the audit identifies these as unverified callback reports. The payment lookup against the Maya API disables TLS verification and is labeled accordingly.
+- The Paynamics notification validates its response signature before its successful or failed provider result is recorded. It updates the order `status` field to `PAID`; the handler does not update the separate `payment_status` field, which needs business-owner review.
+- IPAY completion and cancellation returns receive explicit events. The return routes do not validate a signed provider response, so their events are labeled unverified even though the existing handler changes the payment status.
+- Customer order cancellation receives a named event and preserves the actual prior and resulting status. Related model changes remain available for before-and-after review.
+- Both wired customer registration flows create named account events. Signed-in profile, contact, address, and password changes have readable action events alongside the redacted model diffs; initiating an order edit is also named.
+- Password reset link submissions and completed password resets receive separate events. Reset events identify the account but never record the password or reset token.
 
 ## Still to review
 
 - Walk the remaining public routes and page-specific JavaScript controls, including custom AJAX, cart quantity controls, checkout validation and recovery.
-- Trace every payment provider callback, including IPAY completion/cancellation and Maya expiry/dropout callbacks, and make sure each status transition has an accurate actor and old/new values.
-- Review order cancellation, customer account creation, password recovery, saved addresses, and post-order edits in their full request paths.
-- Confirm that every relevant page uses the shared storefront layout containing the interaction tracker.
+- Verify provider callback signatures, reconcile Paynamics order and payment status fields, and check external payment outcomes in a controlled provider test later.
+- Review the `webhook_receive` route: it points to a `PaymayaController` method that is not present. Its intended payload and processing contract are unknown, so no handler behavior has been invented.
+- Review the legacy `/forgot-password` customer route: its controller currently returns without sending a reset link. The wired `/lydia-forgot-password` flow is tracked.
+- Review post-order edit completion, since its item replacement is represented through model diffs and the final order update event, but has not been exercised through the full storefront flow.
+- Review route-rendered views outside the two instrumented layouts; older or standalone views may only have server request and model-event coverage.
 - Perform the browser and provider verification later, as requested. Current interaction logging is best effort; server-side business events remain the source of truth for completed operations.

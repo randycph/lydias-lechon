@@ -1995,6 +1995,9 @@ if (!empty($couponsList)) {
     public function complete_payment(){
         $datestart = date('Y-m-d H:i:s', strtotime('-10 minutes'));
         $dateend = date('Y-m-d H:i:s', strtotime('+1 minutes'));
+        $payments = SalesPayment::where('order_number', $_GET['RefNo'])
+            ->whereBetween('created_at', [$datestart, $dateend])
+            ->get();
         $save_payment = app(AuditTrail::class)->updateWhere(
             SalesPayment::where('order_number', $_GET['RefNo'])->whereBetween('created_at', [$datestart, $dateend]),
             [
@@ -2009,12 +2012,43 @@ if (!empty($couponsList)) {
             'country' => $_GET['country']
         ]);
 
+        if ($save_payment > 0) {
+            foreach ($payments as $payment) {
+                if ($payment->status === 'PAID') {
+                    continue;
+                }
+
+                app(AuditTrail::class)->record(
+                    'payment_return',
+                    'received an IPAY completion return for transaction #' . $payment->order_number,
+                    [
+                        'actor_id' => null,
+                        'actor_name' => 'IPAY return (unverified)',
+                        'session_owner_id' => null,
+                        'subject_type' => SalesPayment::class,
+                        'subject_id' => (string) $payment->id,
+                        'reference' => (string) $payment->order_number,
+                        'old_values' => json_encode([
+                            'amount' => $payment->amount,
+                            'status' => $payment->status,
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                        'new_values' => json_encode([
+                            'status' => 'PAID',
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                    ]
+                );
+            }
+        }
+
         return Redirect::to(env('APP_URL')."/order?order_completed=go");
     }
 
     public function cancel_payment(){
         $datestart = date('Y-m-d H:i:s', strtotime('-10 minutes'));
         $dateend = date('Y-m-d H:i:s', strtotime('+1 minutes'));
+        $payments = SalesPayment::where('order_number', $_GET['RefNo'])
+            ->whereBetween('created_at', [$datestart, $dateend])
+            ->get();
         $save_payment = app(AuditTrail::class)->updateWhere(
             SalesPayment::where('order_number', $_GET['RefNo'])->whereBetween('created_at', [$datestart, $dateend]),
             [
@@ -2024,6 +2058,34 @@ if (!empty($couponsList)) {
             'trans_id' => $_GET['TransId'],
             'err_desc' => $_GET['ErrDesc']
         ]);
+
+        if ($save_payment > 0) {
+            foreach ($payments as $payment) {
+                if ($payment->status === 'CANCELLED') {
+                    continue;
+                }
+
+                app(AuditTrail::class)->record(
+                    'payment_return',
+                    'received an IPAY cancellation return for transaction #' . $payment->order_number,
+                    [
+                        'actor_id' => null,
+                        'actor_name' => 'IPAY return (unverified)',
+                        'session_owner_id' => null,
+                        'subject_type' => SalesPayment::class,
+                        'subject_id' => (string) $payment->id,
+                        'reference' => (string) $payment->order_number,
+                        'old_values' => json_encode([
+                            'amount' => $payment->amount,
+                            'status' => $payment->status,
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                        'new_values' => json_encode([
+                            'status' => 'CANCELLED',
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                    ]
+                );
+            }
+        }
         
         return Redirect::to(route('order-history')."?order_cancelled=1&order_no=".$_GET['RefNo']);
     }

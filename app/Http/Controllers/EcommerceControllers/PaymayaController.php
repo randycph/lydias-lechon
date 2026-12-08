@@ -104,11 +104,11 @@ class PaymayaController extends Controller
             ]);
 
             app(AuditTrail::class)->record(
-                'payment_confirmed',
-                'Paymaya confirmed payment for transaction #' . $salesHeader->order_number,
+                'payment_provider_result',
+                'Paymaya API reported successful payment for transaction #' . $salesHeader->order_number,
                 [
                     'actor_id' => null,
-                    'actor_name' => 'Paymaya',
+                    'actor_name' => 'Paymaya API (TLS verification disabled)',
                     'session_owner_id' => null,
                     'subject_type' => SalesPayment::class,
                     'subject_id' => (string) $salesPayment->id,
@@ -264,23 +264,25 @@ class PaymayaController extends Controller
                             'status' => 'PAID'
                         ]);
                         $payment->refresh();
-                        app(AuditTrail::class)->record(
-                            'payment_confirmed',
-                            'Paymaya confirmed payment for transaction #' . $payment->sales->order_number,
-                            [
-                                'actor_id' => null,
-                                'actor_name' => 'Paymaya',
-                                'session_owner_id' => null,
-                                'subject_type' => SalesPayment::class,
-                                'subject_id' => (string) $payment->id,
-                                'reference' => (string) $payment->sales->order_number,
-                                'old_values' => json_encode($oldPaymentValues, JSON_INVALID_UTF8_SUBSTITUTE),
-                                'new_values' => json_encode([
-                                    'amount' => $payment->amount,
-                                    'status' => $payment->status,
-                                ], JSON_INVALID_UTF8_SUBSTITUTE),
-                            ]
-                        );
+                        if ($update_payment > 0) {
+                            app(AuditTrail::class)->record(
+                                'payment_provider_result',
+                                'Paymaya callback reported successful payment for transaction #' . $payment->sales->order_number,
+                                [
+                                    'actor_id' => null,
+                                    'actor_name' => 'Paymaya callback (unverified)',
+                                    'session_owner_id' => null,
+                                    'subject_type' => SalesPayment::class,
+                                    'subject_id' => (string) $payment->id,
+                                    'reference' => (string) $payment->sales->order_number,
+                                    'old_values' => json_encode($oldPaymentValues, JSON_INVALID_UTF8_SUBSTITUTE),
+                                    'new_values' => json_encode([
+                                        'amount' => $payment->amount,
+                                        'status' => $payment->status,
+                                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                                ]
+                            );
+                        }
                         if ($payment->sales_header_id) {
                             $sale = SalesHeader::find($payment->sales_header_id);
                             $sale->isConfirm = 1;
@@ -310,9 +312,7 @@ class PaymayaController extends Controller
         ]);
         // $update = SalesPayment::where('receipt_number',$request->id)->delete();
 
-        foreach (SalesPayment::where('receipt_number', $request->id)->get() as $payment) {
-            app(AuditTrail::class)->recordPaymentSignal($payment, 'failure webhook');
-        }
+        $this->recordProviderCallback($request, 'failure webhook');
 
         return response('Ok', 200);  
     }
@@ -323,22 +323,64 @@ class PaymayaController extends Controller
         // ]);
         // $update = SalesPayment::where('receipt_number',$request->id)->delete();
         
+        $this->recordProviderCallback($request, 'expired webhook');
+
         return response('Ok', 200);  
     }
 
     public function checkout_success(Request $request){       
+        $this->recordProviderCallback($request, 'checkout success callback');
+
         return response('Ok', 200);  
     }
     public function checkout_failure(Request $request){       
+        $this->recordProviderCallback($request, 'checkout failure callback');
+
         return response('Ok', 200);  
     }
     public function checkout_dropout(Request $request){       
+        $this->recordProviderCallback($request, 'checkout dropout callback');
+
         return response('Ok', 200);  
+    }
+
+    private function recordProviderCallback(Request $request, string $signal): void
+    {
+        $receiptNumber = $request->input('id')
+            ?? $request->input('checkoutId')
+            ?? $request->input('checkout_id');
+
+        if (!is_string($receiptNumber) || $receiptNumber === '') {
+            return;
+        }
+
+        $payments = SalesPayment::with('sales')
+            ->where('receipt_number', $receiptNumber)
+            ->get();
+
+        foreach ($payments as $payment) {
+            $orderNumber = $payment->sales ? $payment->sales->order_number : $payment->order_number;
+            app(AuditTrail::class)->record(
+                'payment_signal',
+                'received Paymaya ' . $signal . ' for transaction #' . $orderNumber,
+                [
+                    'actor_id' => null,
+                    'actor_name' => 'Paymaya callback (unverified)',
+                    'session_owner_id' => null,
+                    'subject_type' => SalesPayment::class,
+                    'subject_id' => (string) $payment->id,
+                    'reference' => (string) $orderNumber,
+                ]
+            );
+        }
     }
     
 
     public function pay(Request $request)
     {        
+        $sales = null;
+        $payment = null;
+
         try {
             $sales = SalesHeader::with('items')->where('id', $request->sales_header_id)->first();
 
@@ -359,6 +401,12 @@ class PaymayaController extends Controller
             ]);
 
             $checkoutId = $this->get_checkoutId($request, $payment);
+
+            if (!is_array($checkoutId)
+                || empty($checkoutId['checkoutId'])
+                || empty($checkoutId['redirectUrl'])) {
+                throw new \RuntimeException('Paymaya did not return a checkout URL.');
+            }
 
             $update_payment = $payment->update([
                 'receipt_number' => $checkoutId['checkoutId']
@@ -382,6 +430,25 @@ class PaymayaController extends Controller
             return Redirect::to($checkoutId['redirectUrl']);
         } catch (\Throwable $th) {
             logger('PAYMAYA ERROR:', ['error' => $th->getMessage()]);
+
+            if ($payment instanceof SalesPayment && $sales) {
+                app(AuditTrail::class)->record(
+                    'payment_handoff_failed',
+                    'could not start Paymaya checkout for transaction #' . $sales->order_number,
+                    [
+                        'subject_type' => SalesPayment::class,
+                        'subject_id' => (string) $payment->id,
+                        'reference' => (string) $sales->order_number,
+                        'new_values' => json_encode([
+                            'payment_type' => 'Paymaya',
+                            'amount' => $payment->amount,
+                            'status' => $payment->status,
+                            'failure_stage' => 'provider_checkout',
+                        ], JSON_INVALID_UTF8_SUBSTITUTE),
+                    ]
+                );
+            }
+
             return Redirect::back()->withErrors(['error' => 'An error occurred while processing your payment. Please try again later.']);
         }
     }

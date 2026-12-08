@@ -97,6 +97,16 @@ class CustomerFrontController extends Controller
             ]);   
         }
 
+        app(\App\Services\AuditTrail::class)->record(
+            'customer_account_created',
+            'created a customer account',
+            [
+                'subject_type' => User::class,
+                'subject_id' => (string) $user->id,
+                'reference' => (string) $user->id,
+            ]
+        );
+
         //Auth::login($user);
 
         return redirect(route('login'))->with('success_registration','Your registration has been successfull');
