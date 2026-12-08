@@ -265,6 +265,27 @@ class SalesController extends Controller
         // if(isset($request->delivery_branch)){
         //     SalesHeader::whereId($request->update_dateneeded_id)->update(['delivery_branch' => $request->delivery_branch]);
         // }
+
+        if ($request->filled('delivery_branch')
+            && $sales->delivery_branch !== $request->input('delivery_branch')) {
+            app(AuditTrail::class)->record(
+                'sales_action_unavailable',
+                'attempted to change delivery branch for transaction #' . $sales->order_number
+                    . '; no change was applied',
+                [
+                    'subject_type' => SalesHeader::class,
+                    'subject_id' => (string) $sales->id,
+                    'reference' => (string) $sales->order_number,
+                    'old_values' => json_encode([
+                        'delivery_branch' => $sales->delivery_branch,
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                    'new_values' => json_encode([
+                        'requested_delivery_branch' => $request->input('delivery_branch'),
+                        'result' => 'not_applied',
+                    ], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+        }
         
         if ($request->has('open_date') && $request->open_date == 'on') {
             app(AuditTrail::class)->updateWhere(SalesHeader::whereId($request->update_dateneeded_id), [
@@ -1205,7 +1226,13 @@ class SalesController extends Controller
 
     public function store(Request $request)
     {
-        //
+        app(AuditTrail::class)->record(
+            'sales_action_unavailable',
+            'attempted to create a sales transaction through an unimplemented endpoint',
+            [
+                'new_values' => json_encode(['result' => 'not_implemented'], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
     }
 
     public function destroy(Request $request)
@@ -1829,6 +1856,15 @@ class SalesController extends Controller
 
     public function cancel_product(Request $request)
     {
+        app(AuditTrail::class)->record(
+            'sales_action_unavailable',
+            'attempted to cancel a sales product; no change was applied',
+            [
+                'reference' => (string) ($request->input('id') ?? $request->input('sales_id') ?? ''),
+                'new_values' => json_encode(['result' => 'not_implemented'], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
+
         return $request;
     }
 
@@ -2140,7 +2176,14 @@ class SalesController extends Controller
     
     public function update_delivery_branch(Request $request)
     {
-        //
+        app(AuditTrail::class)->record(
+            'sales_action_unavailable',
+            'attempted to change a delivery branch through an unimplemented endpoint',
+            [
+                'reference' => (string) ($request->input('sales_id') ?? $request->input('id') ?? ''),
+                'new_values' => json_encode(['result' => 'not_implemented'], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
     }
 
     public function payments()
@@ -2592,6 +2635,18 @@ class SalesController extends Controller
     public function sales_update_note($id)
     {
         $sales = SalesHeader::findOrFail($id);
+
+        app(AuditTrail::class)->record(
+            'sales_action_unavailable',
+            'requested a sales note action for transaction #' . $sales->order_number
+                . '; no change was applied',
+            [
+                'subject_type' => SalesHeader::class,
+                'subject_id' => (string) $sales->id,
+                'reference' => (string) $sales->order_number,
+                'new_values' => json_encode(['result' => 'not_implemented'], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
         
         return true;
     }

@@ -2,6 +2,8 @@
 
 This checklist follows the active admin sidebar in `resources/views/admin/layouts/sidebar-menu2.blade.php`. It records code review coverage, not authenticated browser or production testing.
 
+The admin layout includes `sidebar-menu2` for all current admin pages. Older staff, branch, forecaster, dispatcher and customer sidebar includes are commented out in the shared sidebar; they are not active layout variants in the current code path.
+
 The shared admin and report layouts record browser-reported control clicks and form submissions without form values. These entries record attempts, not successful outcomes; delivery can be lost if the browser cannot send the audit request. Server request entries and model or explicit action entries remain separate. Report visits record a limited set of date filters; other query parameters are not copied into audit entries.
 
 ## Reviewed in code
@@ -27,8 +29,8 @@ The shared admin and report layouts record browser-reported control clicks and f
 
 - Remaining report-specific controls and the page-specific validation, file storage and permission paths in the modules above.
 - Remaining page-specific operations and external integration outcomes in Sales Transactions and Payments. The new audit event accurately labels Pending Deletion as a soft delete; the legacy activity log still calls it permanent.
-- Sales transaction route gaps found during tracing: `SalesController::change_status` is referenced by a route but is not implemented; `store`, `cancel_product`, `update_delivery_branch`, and `sales_update_note` are empty or no-op methods. Requests still appear as generic request events, but these paths do not perform the named business action in current code.
+- Sales transaction route gaps found during tracing: `SalesController::change_status` is referenced by a route but is not implemented; `store`, `cancel_product`, `update_delivery_branch`, and `sales_update_note` do not perform their named business actions. These attempts now receive explicit `sales_action_unavailable` events; they are not recorded as completed changes. The delivery branch field submitted by the order-edit form is currently ignored because its update code is commented out; a differing requested branch is logged with `result: not_applied`.
 - The admin users resource exposes a DELETE route, but `UserController` has no `destroy` method. A request is logged as a failed route action; no user deletion takes place through that resource endpoint.
-- Remaining role-specific sidebar variations, AJAX actions and page-specific validation or failure paths. Import/export events mark processing or request outcomes; they do not prove the downloaded file reached the user.
+- Remaining AJAX actions and page-specific validation or failure paths. Import/export events mark processing or request outcomes; they do not prove the downloaded file reached the user.
 
 Some generic request and model-event logging already exists for these pages, but this checklist does not treat that as proof that every business action has a specific, accurate audit entry or before-and-after values.
