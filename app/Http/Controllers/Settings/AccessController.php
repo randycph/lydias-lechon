@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Settings;
 
+use App\Services\AuditTrail;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Auth;
@@ -27,6 +28,7 @@ class AccessController extends Controller
 
     public function update_roles_and_permissions(Request $request)
     {
+        $oldAccess = $this->allowedRolePermissionSnapshot();
         $rolesPermissions = Rolepermission::all();
 
         if ($request->cb) {
@@ -58,6 +60,32 @@ class AccessController extends Controller
             $rolePermission->update(['isAllowed' => 0]);
         }
 
+        $newAccess = $this->allowedRolePermissionSnapshot();
+        if ($oldAccess !== $newAccess) {
+            app(AuditTrail::class)->record(
+                'access_rights_updated',
+                'updated role access rights',
+                [
+                    'subject_type' => Rolepermission::class,
+                    'old_values' => json_encode($oldAccess, JSON_INVALID_UTF8_SUBSTITUTE),
+                    'new_values' => json_encode($newAccess, JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+        }
+
         return back()->with('success', __('standard.account_management.access_rights.update_success'));
+    }
+
+    private function allowedRolePermissionSnapshot(): array
+    {
+        return Rolepermission::where('isAllowed', 1)
+            ->orderBy('role_id')
+            ->orderBy('permission_id')
+            ->get(['role_id', 'permission_id'])
+            ->map(fn ($access) => [
+                'role_id' => (int) $access->role_id,
+                'permission_id' => (int) $access->permission_id,
+            ])
+            ->all();
     }
 }

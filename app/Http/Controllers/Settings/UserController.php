@@ -269,6 +269,16 @@ class UserController extends Controller
             $productionBranches = implode(",",$request->production_branch_id);
         }
 
+        $oldValues = [
+            'role_id' => $user->role_id,
+            'allowed_payments' => $user->allowed_payments,
+            'production_branch_ids' => $this->integerListFromCsv($user->production_branch_id),
+            'branch_ids' => UserBranch::where('user_id', $user->id)
+                ->orderBy('branch_id')
+                ->pluck('branch_id')
+                ->all(),
+        ];
+
         $user->update([
             'firstname'=> $request->fname,
             'lastname' => $request->lname,
@@ -295,6 +305,27 @@ class UserController extends Controller
                 }
             } 
         }
+
+        app(AuditTrail::class)->record(
+            'admin_user_access_updated',
+            'updated role and access assignments for admin user #' . $user->id,
+            [
+                'subject_type' => User::class,
+                'subject_id' => (string) $user->id,
+                'reference' => (string) $user->id,
+                'old_values' => json_encode($oldValues, JSON_INVALID_UTF8_SUBSTITUTE),
+                'new_values' => json_encode([
+                    'role_id' => $user->role_id,
+                    'allowed_payments' => $user->allowed_payments,
+                    'production_branch_ids' => $this->integerListFromCsv($user->production_branch_id),
+                    'branch_ids' => UserBranch::where('user_id', $user->id)
+                        ->orderBy('branch_id')
+                        ->pluck('branch_id')
+                        ->all(),
+                ], JSON_INVALID_UTF8_SUBSTITUTE),
+            ]
+        );
+
         return back()->with('success', __('standard.users.update_success'));
 
         return redirect()->route('users.index')->with('success', __('standard.users.update_success'));
@@ -365,5 +396,12 @@ class UserController extends Controller
 
         return back()->with('success', __('standard.users.status_success', ['status' => $status]));
     }    
+
+    private function integerListFromCsv($value): array
+    {
+        $values = array_filter(explode(',', (string) $value));
+
+        return array_map('intval', $values);
+    }
 
 }
