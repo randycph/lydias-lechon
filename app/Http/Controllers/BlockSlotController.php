@@ -268,6 +268,10 @@ class BlockSlotController extends Controller
                     if (!empty($comboProductIds)) {
                         app(AuditTrail::class)->changeRelation($blockedSlot->comboProducts(), 'sync', $comboProductIds);
                     }
+
+                    if (!empty($comboCategoryIds)) {
+                        app(AuditTrail::class)->changeRelation($blockedSlot->comboCategories(), 'sync', $comboCategoryIds);
+                    }
                 }
             }
 
