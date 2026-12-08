@@ -88,8 +88,8 @@ class AuditRequest
             }
 
             $description = $isPage
-                ? 'visited ' . app(AuditTrail::class)->safeUrl($request)
-                : 'requested ' . $action;
+                ? 'Visited ' . $this->pageLabel($route, $request)
+                : 'Attempted to ' . $this->actionLabel($route, $action);
 
             $data = ['response_status' => $response->getStatusCode()];
             $filters = $isPage ? $this->reportDateFilters($request) : [];
@@ -101,6 +101,83 @@ class AuditRequest
         }
 
         return $response;
+    }
+
+    private function pageLabel($route, Request $request): string
+    {
+        $routeName = $route ? $route->getName() : null;
+        $knownPages = [
+            'sales-transaction.index' => 'Sales Transactions',
+            'sales-transaction.view' => 'Sales Transaction Details',
+            'sales-transaction.driver_sales_transaction' => 'Driver Sales Transactions',
+            'admin.report.audit_trail_per_sales' => 'Sales Audit Report',
+            'admin.report.audit_trail_per_user' => 'User Audit Report',
+            'admin.report.audit_trail_per_module' => 'Module Audit Report',
+            'joborders.index' => 'Job Orders',
+            'joborders.show' => 'Job Order Details',
+            'settings.audit' => 'Audit Activity Report',
+        ];
+
+        if ($routeName && isset($knownPages[$routeName])) {
+            return $knownPages[$routeName];
+        }
+
+        if ($routeName) {
+            return Str::headline(str_replace(['.', '-', '_'], ' ', $routeName));
+        }
+
+        return app(AuditTrail::class)->safeUrl($request);
+    }
+
+    private function actionLabel($route, string $action): string
+    {
+        $routeName = $route ? $route->getName() : null;
+        $knownActions = [
+            'payment.add.store' => 'add a payment',
+            'approve_payment' => 'confirm a payment',
+            'disapprove_payment' => 'reject a payment',
+            'sales.confirm.order' => 'confirm an order',
+            'sales-transaction.quick_update' => 'update a transaction',
+            'sales-transaction.update_all' => 'update transaction details',
+            'sales.update_delivery_branch' => 'change the delivery branch',
+            'sales-transaction.delivery_status' => 'update delivery status',
+            'admin.sales.update_deliveryfee' => 'update the delivery fee',
+            'update_dateneeded' => 'update the delivery date',
+            'sales-transaction.for_deletion' => 'delete a transaction',
+            'sales-transaction.restore' => 'restore a transaction',
+        ];
+
+        if ($routeName && isset($knownActions[$routeName])) {
+            return $knownActions[$routeName];
+        }
+
+        $method = $route && method_exists($route, 'getActionMethod')
+            ? $route->getActionMethod()
+            : Str::afterLast($action, '@');
+
+        $knownMethods = [
+            'approve_payment' => 'confirm a payment',
+            'payment_add_store' => 'add a payment',
+            'confirm' => 'confirm an order',
+            'quick_update' => 'update a transaction',
+            'update_all' => 'update transaction details',
+            'update_delivery_branch' => 'change the delivery branch',
+            'delivery_status' => 'update delivery status',
+            'update_delivery_fee' => 'update the delivery fee',
+            'update_dateneeded' => 'update the delivery date',
+            'for_deletion' => 'delete a transaction',
+            'restore' => 'restore a transaction',
+            'store' => 'create a record',
+            'update' => 'update a record',
+            'destroy' => 'delete a record',
+        ];
+
+        if (isset($knownMethods[$method])) {
+            return $knownMethods[$method];
+        }
+
+        $label = Str::headline(str_replace(['.', '-', '_'], ' ', $method));
+        return strtolower($label);
     }
 
     private function reportDateFilters(Request $request): array

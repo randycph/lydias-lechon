@@ -16,6 +16,8 @@ use Illuminate\Support\Str;
 
 class AuditTrail
 {
+    private const PAGE_VISIT_COOLDOWN_SECONDS = 60;
+
     public function record(string $type, string $description, array $data = []): void
     {
         $request = app()->bound('request') ? request() : null;
@@ -26,6 +28,14 @@ class AuditTrail
         $sessionId = $request && $request->hasSession()
             ? $request->session()->get('audit_journey_id')
             : null;
+        $routeName = $request && $request->route() ? $request->route()->getName() : null;
+        $url = $request ? $this->safeUrl($request) : null;
+
+        if ($type === 'page_visit'
+            && $request
+            && $this->hasRecentPageVisit($user, $sessionId, $routeName, $url)) {
+            return;
+        }
 
         AuditEvent::create(array_merge([
             'occurred_at' => now(),
@@ -35,11 +45,42 @@ class AuditTrail
             'session_id' => $sessionId,
             'event_type' => $type,
             'description' => $description,
-            'route_name' => $request && $request->route() ? $request->route()->getName() : null,
+            'route_name' => $routeName,
             'http_method' => $request ? $request->method() : null,
-            'url' => $request ? $this->safeUrl($request) : null,
+            'url' => $url,
             'ip_address' => $request ? $request->ip() : null,
         ], $data));
+    }
+
+    private function hasRecentPageVisit($user, ?string $sessionId, ?string $routeName, ?string $url): bool
+    {
+        if (!$url || (!$user && !$sessionId)) {
+            return false;
+        }
+
+        return AuditEvent::query()
+            ->where('event_type', 'page_visit')
+            ->where('url', $url)
+            ->when($routeName, function ($query) use ($routeName) {
+                $query->where('route_name', $routeName);
+            }, function ($query) {
+                $query->whereNull('route_name');
+            })
+            ->where('occurred_at', '>=', now()->subSeconds(self::PAGE_VISIT_COOLDOWN_SECONDS))
+            ->where(function ($query) use ($user, $sessionId) {
+                if ($user) {
+                    $query->where('actor_id', $user->getAuthIdentifier());
+                }
+
+                if ($sessionId) {
+                    if ($user) {
+                        $query->orWhere('session_id', $sessionId);
+                    } else {
+                        $query->where('session_id', $sessionId);
+                    }
+                }
+            })
+            ->exists();
     }
 
     public function modelChanged(string $event, Model $model): void

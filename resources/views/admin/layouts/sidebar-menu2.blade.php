@@ -73,8 +73,9 @@
             auth()->user()->has_access_to_route('admin.report.pickup_orders_per_branch') ||
             auth()->user()->has_access_to_route('admin.report.commissary_production') ||
             auth()->user()->has_access_to_route('admin.report.customer-details') ||
-            auth()->user()->has_access_to_route('admin.report.gift_cert'))
-            <li class="nav-item with-sub @if (request()->routeIs('reports*')) active show @endif">
+            auth()->user()->has_access_to_route('admin.report.gift_cert') ||
+            auth()->user()->has_access_to_audit_logs_module())
+            <li class="nav-item with-sub @if (request()->routeIs('reports*') || request()->routeIs('settings.audit')) active show @endif">
                 <a href="#" class="nav-link"><i data-feather="pie-chart"></i> <span>Reports</span></a>
                 <ul>
                     @if(auth()->user()->has_access_to_route('admin.report.sales'))
@@ -139,6 +140,11 @@
                     @endif
                     @if (auth()->user()->has_access_to_route('admin.report.gift_cert'))
                     <li><a style="color: white;" target="_blank" href="{{route('admin.report.gift_cert')}}">Gift Cert Report</a></li>
+                    @endif
+                    @if (auth()->user()->has_access_to_audit_logs_module())
+                    <li @if (request()->routeIs('settings.audit')) class="active" @endif>
+                        <a href="{{ route('settings.audit') }}">Audit Activity Log</a>
+                    </li>
                     @endif
                     @if (auth()->user()->has_access_to_route('report.coupon.list'))
                     <li><a style="color: white;" target="_blank" href="{{route('report.coupon.list')}}">Coupons Report</a></li>

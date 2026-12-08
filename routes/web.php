@@ -470,6 +470,7 @@ Route::group(['middleware' => ['authenticated', 'cmsUserOnly']], function () {
 
     // Audit
     Route::get('/admin/audit/index', 'Settings\AuditTrailController@index')->name('settings.audit');
+    Route::get('/admin/audit/search-actors', 'Settings\AuditTrailController@searchActors')->name('audit.search-actors');
     Route::get('/admin/log-search/', 'Settings\LogsController@search')->name('logs.search');
     //
 
