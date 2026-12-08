@@ -66,6 +66,27 @@ class AuditRequest
         )) {
             $route = $request->route();
             $action = $route ? $route->getActionName() : 'unknown action';
+            $validationFields = $this->validationErrorFields($request, $response);
+
+            if ($response->getStatusCode() >= 400 || $validationFields) {
+                $rejection = [
+                    'response_status' => $response->getStatusCode(),
+                ];
+                if ($validationFields) {
+                    $rejection['new_values'] = json_encode([
+                        'validation_error_fields' => $validationFields,
+                    ], JSON_INVALID_UTF8_SUBSTITUTE);
+                }
+
+                app(AuditTrail::class)->record(
+                    'request_rejected',
+                    $validationFields
+                        ? 'request validation failed for ' . $action
+                        : 'request was rejected by ' . $action,
+                    $rejection
+                );
+            }
+
             $description = $isPage
                 ? 'visited ' . app(AuditTrail::class)->safeUrl($request)
                 : 'requested ' . $action;
@@ -112,5 +133,35 @@ class AuditRequest
         }
 
         return $snapshot;
+    }
+
+    private function validationErrorFields(Request $request, $response): array
+    {
+        $fields = [];
+
+        if ($request->hasSession() && !$request->isMethod('GET') && !$request->isMethod('HEAD')) {
+            $errors = $request->session()->get('errors');
+            if (is_object($errors) && method_exists($errors, 'getBag')) {
+                $errors = $errors->getBag('default');
+            }
+
+            if (is_object($errors) && method_exists($errors, 'keys')) {
+                $fields = $errors->keys();
+            } elseif (is_array($errors)) {
+                $fields = array_keys($errors);
+            }
+        }
+
+        if (!$fields && method_exists($response, 'getData')) {
+            $body = $response->getData(true);
+            if (is_array($body) && isset($body['errors']) && is_array($body['errors'])) {
+                $fields = array_keys($body['errors']);
+            }
+        }
+
+        $fields = array_filter($fields, 'is_string');
+        sort($fields);
+
+        return array_values(array_unique($fields));
     }
 }

@@ -4,7 +4,7 @@ This checklist follows the active admin sidebar in `resources/views/admin/layout
 
 The admin layout includes `sidebar-menu2` for all current admin pages. Older staff, branch, forecaster, dispatcher and customer sidebar includes are commented out in the shared sidebar; they are not active layout variants in the current code path.
 
-The shared admin and report layouts record browser-reported control clicks and form submissions without form values. These entries record attempts, not successful outcomes; delivery can be lost if the browser cannot send the audit request. Server request entries and model or explicit action entries remain separate. Report visits record a limited set of date filters; other query parameters are not copied into audit entries.
+The shared admin and report layouts record browser-reported control clicks and form submissions without form values. These entries record attempts, not successful outcomes; delivery can be lost if the browser cannot send the audit request. Server request entries and model or explicit action entries remain separate. Rejected requests add a `request_rejected` event with status and, for validation failures, field names only. Report visits record a limited set of date filters; other query parameters are not copied into audit entries.
 
 ## Reviewed in code
 
@@ -24,6 +24,7 @@ The shared admin and report layouts record browser-reported control clicks and f
 - Mailing List: subscriber, group, membership, campaign and history writes were traced. A named event records each delivery submitted by an admin; the worker's model event records a later sent-flag change. Submission and the flag do not prove recipient delivery.
 - Products and Categories: create, edit, status, delete and restore writes were traced. Product tags removed through a bulk permanent delete now retain their old values. Temporary product image uploads and cleanup now receive explicit events; stored product photos still have model audit events. Media storage still needs a live check.
 - Popup Messages, Production Branches, Coupons, Gift Certificates, Delivery Rates and Shareable Links: controller write paths were traced to model events or audited bulk/query-builder operations. Gift-certificate imports record imported counts and rejected validation attempts; CSV export requests have a separate entry. Delivery location export requests now have a named event. Actual file delivery and live page behavior remain unverified.
+- Availability Blocks: create, single-slot edit, group replacement, date/group deletion and month deletion now write named audit events. Group changes retain readable before-and-after snapshots for dates, times, scope, block type and related products, categories, locations and cities. Relation and model events can also be present for the underlying row changes.
 
 ## Remaining admin page-level review
 

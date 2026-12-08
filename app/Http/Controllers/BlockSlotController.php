@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Services\AuditTrail;
 
 use App\EcommerceModel\Branch;
-use App\Helpers\ActivityLogger;
 use App\Models\BlockedSlot;
 use App\Models\Deliverablecities;
 use App\Models\Product;
@@ -181,6 +180,7 @@ class BlockSlotController extends Controller
                     'date_mode' => $validated['date_mode'],
                     'is_all_day' => $validated['is_all_day'] ? 'All Day' : 'Time Slot',
                     'dates' => $validated['dates'],
+                    'times' => $validated['is_all_day'] ? [] : ($validated['times'] ?? []),
                 ],
                 'products' => Product::whereIn('id', $productIds)->pluck('name')->toArray(),
                 'categories' => ProductCategory::whereIn('id', $categoryIds)->pluck('name')->toArray(),
@@ -271,14 +271,12 @@ class BlockSlotController extends Controller
                 }
             }
 
-            ActivityLogger::log(
-                'create',
-                'Created block slot group',
-                'blocked_slots',
-                null,
-                $newData,
+            $this->recordBlockAction(
+                'block_slot_group_created',
+                'created block slot group #' . $groupId,
                 $groupId,
-                null
+                null,
+                $newData
             );
         });
 
@@ -307,6 +305,15 @@ class BlockSlotController extends Controller
         ]);
 
         $block = BlockedSlot::findOrFail($id);
+        $block->load([
+            'products:id,name',
+            'categories:id,name',
+            'locations:id,name',
+            'cities:id,province,city',
+            'comboProducts:id,name',
+            'comboCategories:id,name',
+        ]);
+        $oldValues = $this->blockSnapshot($block);
 
         $scope = $validated['scope'];
 
@@ -346,6 +353,24 @@ class BlockSlotController extends Controller
         app(AuditTrail::class)->changeRelation($block->locations(), 'sync', $locationIds);
         app(AuditTrail::class)->changeRelation($block->cities(), 'sync', $cityIds);
         app(AuditTrail::class)->changeRelation($block->comboProducts(), 'sync', $validated['combo_product_ids'] ?? []);
+        app(AuditTrail::class)->changeRelation($block->comboCategories(), 'sync', $validated['combo_category_ids'] ?? []);
+
+        $block->refresh()->load([
+            'products:id,name',
+            'categories:id,name',
+            'locations:id,name',
+            'cities:id,province,city',
+            'comboProducts:id,name',
+            'comboCategories:id,name',
+        ]);
+
+        $this->recordBlockAction(
+            'block_slot_updated',
+            'updated block slot #' . $block->id,
+            $block->group_id,
+            $oldValues,
+            $this->blockSnapshot($block)
+        );
 
         return response()->json([
             'message' => 'Block updated successfully',
@@ -385,21 +410,7 @@ class BlockSlotController extends Controller
                 'comboCategories:id,name'
             ])->get();
 
-            $oldData = [
-                'block' => [
-                    'scope' => optional($blocks->first())->scope,
-                    'block_type' => optional($blocks->first())->block_type,
-                    'date_mode' => optional($blocks->first())->date_mode,
-                    'is_all_day' => optional($blocks->first())->is_all_day ? 'All Day' : 'Time Slot',
-                    'dates' => $blocks->pluck('date')->unique()->values()->toArray(),
-                ],
-                'products' => $blocks->flatMap(fn($b) => $b->products->pluck('name'))->unique()->values()->toArray(),
-                'categories' => $blocks->flatMap(fn($b) => $b->categories->pluck('name'))->unique()->values()->toArray(),
-                'locations' => $blocks->flatMap(fn($b) => $b->locations->pluck('name'))->unique()->values()->toArray(),
-                'cities' => $blocks->flatMap(fn($b) => $b->cities->pluck('city')->unique()->values()->toArray()),
-                'combo_products' => $blocks->flatMap(fn($b) => $b->comboProducts->pluck('name'))->unique()->values()->toArray(),
-                'combo_categories' => $blocks->flatMap(fn($b) => $b->comboCategories->pluck('name'))->unique()->values()->toArray(),
-            ];
+            $oldData = $blocks->map(fn ($block) => $this->blockSnapshot($block))->values()->all();
 
             foreach ($blocks as $block) {
                 app(AuditTrail::class)->changeRelation($block->products(), 'detach');
@@ -433,13 +444,11 @@ class BlockSlotController extends Controller
                 default => 'Deleted block'
             };
 
-            ActivityLogger::log(
-                $type,
-                $description,
-                'blocked_slots',
-                $oldData,
-                null,
+            $this->recordBlockAction(
+                'block_slot_group_deleted',
+                strtolower($description) . ' #' . $groupId,
                 $groupId,
+                $oldData,
                 null
             );
         });
@@ -464,45 +473,9 @@ class BlockSlotController extends Controller
 
             $blocks = BlockedSlot::whereBetween('date', [$monthStart, $monthEnd])->get();
 
-            $dates = $blocks->pluck('date')->unique()->values()->toArray();
-
-            ActivityLogger::log(
-                'delete_month',
-                'Deleted all blocks for month',
-                'blocked_slots',
-                $dates,
-                null,
-                "$year-$month"
-            );
+            $before = $blocks->map(fn ($block) => $this->blockSnapshot($block))->values()->all();
             
             foreach ($blocks as $block) {
-                $productIds = $block->products()->pluck('products.id')->toArray();
-                $categoryIds = $block->categories()->pluck('product_categories.id')->toArray();
-                $locationIds = $block->locations()->pluck('branches.id')->toArray();
-                $cityIds = $block->cities()->pluck('deliverable_cities.id')->toArray();
-                $comboProductIds = $block->comboProducts()->pluck('products.id')->toArray();
-                $comboCategoryIds = $block->comboCategories()->pluck('product_categories.id')->toArray();
-                
-                $validated = [
-                    'scope' => $block->scope,
-                    'block_type' => $block->block_type,
-                    'date_mode' => $block->date_mode ?? 'range'
-                ];
-
-                $this->recordLog(
-                    $validated,
-                    $block->date,
-                    $productIds,
-                    $categoryIds,
-                    $locationIds,
-                    $cityIds,
-                    $comboProductIds,
-                    $comboCategoryIds,
-                    "$year-$month",
-                    $block,
-                    'delete_month'
-                );
-
                 app(AuditTrail::class)->changeRelation($block->products(), 'detach');
                 app(AuditTrail::class)->changeRelation($block->categories(), 'detach');
                 app(AuditTrail::class)->changeRelation($block->locations(), 'detach');
@@ -510,6 +483,16 @@ class BlockSlotController extends Controller
                 app(AuditTrail::class)->changeRelation($block->comboProducts(), 'detach');
                 app(AuditTrail::class)->changeRelation($block->comboCategories(), 'detach');
                 $block->delete();
+            }
+
+            if ($before) {
+                $this->recordBlockAction(
+                    'block_slots_month_deleted',
+                    'deleted all block slots for ' . sprintf('%04d-%02d', $year, $month),
+                    sprintf('%04d-%02d', $year, $month),
+                    $before,
+                    null
+                );
             }
         });
 
@@ -724,9 +707,20 @@ class BlockSlotController extends Controller
             $blocks = $query->get();
 
             foreach ($blocks as $block) {
+                $block->load('comboProducts:id,name');
+                $oldValues = $this->blockSnapshot($block);
 
                 // combo products
                 app(AuditTrail::class)->changeRelation($block->comboProducts(), 'sync', $validated['combo_product_ids'] ?? []);
+
+                $block->load('comboProducts:id,name');
+                $this->recordBlockAction(
+                    'block_slot_updated',
+                    'updated block slot #' . $block->id,
+                    $block->group_id,
+                    $oldValues,
+                    $this->blockSnapshot($block)
+                );
             }
         });
 
@@ -769,6 +763,8 @@ class BlockSlotController extends Controller
                 'comboProducts:id,name',
                 'comboCategories:id,name'
             ])->where('group_id', $groupId)->get();
+
+            $oldData = $blocks->map(fn ($block) => $this->blockSnapshot($block))->values()->all();
             
             foreach ($blocks as $block) {
                 app(AuditTrail::class)->changeRelation($block->products(), 'detach');
@@ -803,22 +799,6 @@ class BlockSlotController extends Controller
                 $categoryIds = [];
             }
 
-            $oldData = [
-                'block' => [
-                    'scope' => optional($blocks->first())->scope,
-                    'block_type' => optional($blocks->first())->block_type,
-                    'date_mode' => optional($blocks->first())->date_mode,
-                    'is_all_day' => optional($blocks->first())->is_all_day ? 'All Day' : 'Time Slot',
-                    'dates' => $blocks->pluck('date')->unique()->values()->toArray(),
-                ],
-                'products' => $blocks->flatMap(fn($b) => $b->products->pluck('name'))->unique()->values()->toArray(),
-                'categories' => $blocks->flatMap(fn($b) => $b->categories->pluck('name'))->unique()->values()->toArray(),
-                'locations' => $blocks->flatMap(fn($b) => $b->locations->pluck('name'))->unique()->values()->toArray(),
-                'cities' => $blocks->flatMap(fn($b) => $b->cities->pluck('city'))->unique()->values()->toArray(),
-                'combo_products' => $blocks->flatMap(fn($b) => $b->comboProducts->pluck('name'))->unique()->values()->toArray(),
-                'combo_categories' => $blocks->flatMap(fn($b) => $b->comboCategories->pluck('name'))->unique()->values()->toArray(),
-            ];
-
             $newData = [
                 'block' => [
                     'scope' => $validated['scope'],
@@ -826,6 +806,7 @@ class BlockSlotController extends Controller
                     'date_mode' => $validated['date_mode'],
                     'is_all_day' => $validated['is_all_day'] ? 'All Day' : 'Time Slot',
                     'dates' => $validated['dates'],
+                    'times' => $validated['is_all_day'] ? [] : ($validated['times'] ?? []),
                 ],
                 'products' => Product::whereIn('id', $productIds)->pluck('name')->toArray(),
                 'categories' => ProductCategory::whereIn('id', $categoryIds)->pluck('name')->toArray(),
@@ -874,14 +855,12 @@ class BlockSlotController extends Controller
                 }
             }
 
-            ActivityLogger::log(
-                'update',
-                'Updated block slot group',
-                'blocked_slots',
-                $oldData,
-                $newData,
+            $this->recordBlockAction(
+                'block_slot_group_updated',
+                'updated block slot group #' . $groupId,
                 $groupId,
-                null
+                $oldData,
+                $newData
             );
         });
 
@@ -896,6 +875,55 @@ class BlockSlotController extends Controller
         app(AuditTrail::class)->changeRelation($block->cities(), 'sync', $cityIds);
         app(AuditTrail::class)->changeRelation($block->comboProducts(), 'sync', $comboIds);
         app(AuditTrail::class)->changeRelation($block->comboCategories(), 'sync', $comboCategoryIds);
+    }
+
+    private function blockSnapshot(BlockedSlot $block): array
+    {
+        $block->loadMissing([
+            'products:id,name',
+            'categories:id,name',
+            'locations:id,name',
+            'cities:id,province,city',
+            'comboProducts:id,name',
+            'comboCategories:id,name',
+        ]);
+
+        return [
+            'id' => $block->id,
+            'date' => $block->date,
+            'start_time' => $block->start_time,
+            'end_time' => $block->end_time,
+            'is_all_day' => (bool) $block->is_all_day,
+            'scope' => $block->scope,
+            'block_type' => $block->block_type,
+            'date_mode' => $block->date_mode,
+            'products' => $block->products->pluck('name')->all(),
+            'categories' => $block->categories->pluck('name')->all(),
+            'locations' => $block->locations->pluck('name')->all(),
+            'cities' => $block->cities->map(fn ($city) => $city->city . ' (' . $city->province . ')')->all(),
+            'combo_products' => $block->comboProducts->pluck('name')->all(),
+            'combo_categories' => $block->comboCategories->pluck('name')->all(),
+        ];
+    }
+
+    private function recordBlockAction(
+        string $type,
+        string $description,
+        string $reference,
+        $oldValues,
+        $newValues
+    ): void {
+        app(AuditTrail::class)->record($type, $description, [
+            'subject_type' => BlockedSlot::class,
+            'subject_id' => $reference,
+            'reference' => $reference,
+            'old_values' => $oldValues === null
+                ? null
+                : json_encode($oldValues, JSON_INVALID_UTF8_SUBSTITUTE),
+            'new_values' => $newValues === null
+                ? null
+                : json_encode($newValues, JSON_INVALID_UTF8_SUBSTITUTE),
+        ]);
     }
 
     private function attachRelations($blockedSlot, $validated)
@@ -1048,10 +1076,10 @@ class BlockSlotController extends Controller
             default => 'Activity'
         };
 
-        ActivityLogger::log(
-            $type,
+        $this->recordBlockAction(
+            'block_slot_' . $type,
             $description,
-            'blocked_slots',
+            (string) $groupId,
             $oldBlocks,
             [
                 'block' => $blocks,
@@ -1061,9 +1089,7 @@ class BlockSlotController extends Controller
                 'cities' => $city ? $cityNames : null,
                 'combo_products' => $comboProductNames ? $comboProductNames : null,
                 'combo_categories' => $comboCategory ? $comboCategoryNames : null
-            ],
-            $groupId,
-            $blockedSlot
+            ]
         );
     }
     
