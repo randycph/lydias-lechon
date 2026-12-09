@@ -60,6 +60,13 @@ return [
 
     'asset_url' => env('ASSET_URL'),
 
+    'canonical_url' => env(
+        'CANONICAL_URL',
+        env('APP_ENV') === 'production'
+            ? 'https://lydias-lechon.com'
+            : env('APP_URL', 'http://localhost')
+    ),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone

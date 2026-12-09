@@ -5,6 +5,10 @@
 
     RewriteEngine On
 
+    # Use the non-www host as the canonical domain.
+    RewriteCond %{HTTP_HOST} ^www\.lydias-lechon\.com(?::\d+)?$ [NC]
+    RewriteRule ^ https://lydias-lechon.com%{REQUEST_URI} [R=301,L,NE]
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
