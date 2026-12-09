@@ -21,6 +21,7 @@ use App\Models\Product;
 use App\Models\Deliverablecities;
 use App\Models\User;
 use App\Models\Sms;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
 use Illuminate\Support\Facades\DB;
@@ -1246,17 +1247,6 @@ class CartController extends Controller
         $netAmount = max(($totalPrice + $delivery_fee) - $discount, 0);
 
         // =============================
-        // 9. ORDER NUMBER
-        // =============================
-        $lastOrder = SalesHeader::withTrashed()
-            ->whereNull('parent_sales_header_id')
-            ->whereRaw('order_number REGEXP "^[0-9]{7}$"')
-            ->max('order_number');
-
-        $nextOrder = $lastOrder ? intval($lastOrder) + 1 : 1;
-        $orderNumber = sprintf('%07d', $nextOrder);
-
-        // =============================
         // 10. EDIT MODE
         // =============================
 
@@ -1352,8 +1342,7 @@ class CartController extends Controller
             session()->forget('edit_sales_header_id');
 
         } else {
-            $salesHeader = SalesHeader::create([
-                'order_number' => $orderNumber,
+            $salesHeader = $this->createSalesHeaderWithUniqueOrderNumber([
                 'customer_name' => $customer_name,
                 'customer_contact_number' => $request->mobile,
                 'customer_address' => $customer_delivery_address,
@@ -2612,5 +2601,52 @@ if (!empty($couponsList)) {
         }
 
         return $baseEmail;
+    }
+
+    private function createSalesHeaderWithUniqueOrderNumber(array $attributes): SalesHeader
+    {
+        for ($attempt = 0; $attempt < 10; $attempt++) {
+            $orderNumber = $this->nextAvailableSalesOrderNumber();
+
+            try {
+                return SalesHeader::create(array_merge($attributes, [
+                    'order_number' => $orderNumber,
+                ]));
+            } catch (QueryException $exception) {
+                if (!$this->isOrderNumberUniqueViolation($exception) || $attempt === 9) {
+                    throw $exception;
+                }
+            }
+        }
+
+        throw new \RuntimeException('Could not allocate a unique sales order number.');
+    }
+
+    private function nextAvailableSalesOrderNumber(): string
+    {
+        $lastOrder = SalesHeader::withTrashed()
+            ->whereNull('parent_sales_header_id')
+            ->whereRaw('order_number REGEXP "^[0-9]{7}$"')
+            ->max('order_number');
+
+        $nextOrder = $lastOrder ? intval($lastOrder) + 1 : 1;
+
+        do {
+            $orderNumber = sprintf('%07d', $nextOrder);
+            $nextOrder++;
+        } while (SalesHeader::withTrashed()->where('order_number', $orderNumber)->exists());
+
+        return $orderNumber;
+    }
+
+    private function isOrderNumberUniqueViolation(QueryException $exception): bool
+    {
+        $message = strtolower($exception->getMessage());
+
+        return str_contains($message, 'ecommerce_sales_headers_order_number_unique')
+            || (
+                str_contains($message, 'ecommerce_sales_headers.order_number')
+                && (str_contains($message, 'duplicate') || str_contains($message, 'unique'))
+            );
     }
 }
