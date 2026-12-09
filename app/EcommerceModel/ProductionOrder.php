@@ -11,7 +11,7 @@ use App\Models\Concerns\LogsActivityDiff;
 class ProductionOrder extends Model
 {
     use SoftDeletes;
-    use LogsActivityDiff;
+    // use LogsActivityDiff;
 
     protected $table = 'production_orders';
     protected $fillable = [
