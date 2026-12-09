@@ -935,16 +935,21 @@ class ReportsController extends Controller
                 AND h.has_sub = 0
         ";
 
+        $bindings = [];
+
         if($request->status){
-            $qry .= " and p.status='{$request->status}'";
+            $qry .= " and p.status = ?";
+            $bindings[] = $request->status;
         }
 
         if($request->customer){
-            $qry .= " and h.customer_name LIKE '%{$request->customer}%'";
+            $qry .= " and h.customer_name LIKE ?";
+            $bindings[] = '%' . $request->customer . '%';
         }
 
         if($request->payment_type){
-            $qry .= " and p.payment_type='{$request->payment_type}'";
+            $qry .= " and p.payment_type = ?";
+            $bindings[] = $request->payment_type;
         }
 
         if($request->startdate && $request->enddate){
@@ -953,14 +958,17 @@ class ReportsController extends Controller
             $end = Carbon::parse($request->enddate)->format('Y-m-d');
 
             $qry .= "
-                AND p.payment_date >= '$start'
-                AND p.payment_date <= '$end'
+                AND p.payment_date >= ?
+                AND p.payment_date <= ?
             ";
+
+            $bindings[] = $start;
+            $bindings[] = $end;
         }
 
         $qry .= " order by p.payment_date";
 
-        $rs = collect(DB::select($qry));
+        $rs = collect(DB::select($qry, $bindings));
 
         // check sub sales
         $subSales = SalesHeader::query()
