@@ -19,7 +19,7 @@ use Carbon\Carbon;
 
 class SalesHeader extends Model
 {
-    use SoftDeletes, LogsActivityDiff;
+    use SoftDeletes;
     use HasFactory;
     
     protected $primaryKey = 'id';
