@@ -464,6 +464,14 @@
                                                         </a>
                                                         <div class="dropdown-menu dropdown-menu-right">
                                                             <a class="dropdown-item" title="View Sales Summary" target="_blank" href="{{ route('sales-transaction.view',$sale->id) }}">View Sales Summary</a>
+
+                                                            @if (auth()->user()->has_access_to_route('sales-transaction.update'))
+                                                                <a class="dropdown-item" href="#" data-toggle="modal" data-target="#transaction-status-modal"
+                                                                    data-id="{{ $sale->id }}" data-order="{{ $sale->order_number }}"
+                                                                    data-status="{{ strtoupper(trim((string) $sale->status)) }}">
+                                                                    Update Transaction Status
+                                                                </a>
+                                                            @endif
                                                             
                                                                 
                                                                 @if (
@@ -743,6 +751,39 @@
                     </div>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <div class="modal effect-scale" id="transaction-status-modal" tabindex="-1" role="dialog" aria-labelledby="transaction-status-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <form method="POST" action="{{ route('sales-transaction.change.status') }}">
+                    @csrf
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="transaction-status-title">Update Transaction Status</h5>
+                        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                            <span aria-hidden="true">&times;</span>
+                        </button>
+                    </div>
+                    <div class="modal-body">
+                        <p>Transaction: <strong id="transaction-status-order"></strong></p>
+                        <input type="hidden" name="sales_id" id="transaction-status-id">
+                        <label for="transaction-status-select">Status</label>
+                        <select class="form-control" name="status" id="transaction-status-select" required>
+                            <option value="">Select a status</option>
+                            <option value="ACTIVE">Active</option>
+                            <option value="INACTIVE">Inactive</option>
+                            <option value="CANCELLED">Cancelled</option>
+                            <option value="ABANDONED">Abandoned</option>
+                        </select>
+                        <small class="form-text text-muted">This changes this transaction's status only; it does not send a cancellation email or update related transactions.</small>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+                        <button type="submit" class="btn btn-primary">Save Status</button>
+                    </div>
+                </form>
+            </div>
         </div>
     </div>
 
@@ -1416,6 +1457,13 @@
             }).get();
 
             $('#selected_ids').val(ids.join(','));
+        });
+
+        $('#transaction-status-modal').on('show.bs.modal', function (e) {
+            let trigger = $(e.relatedTarget);
+            $('#transaction-status-id').val(trigger.data('id'));
+            $('#transaction-status-order').text(trigger.data('order'));
+            $('#transaction-status-select').val(trigger.data('status'));
         });
 
         $('#prompt-change-status').on('show.bs.modal', function (e) {
