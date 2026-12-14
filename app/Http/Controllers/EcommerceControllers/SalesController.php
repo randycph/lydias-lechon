@@ -1231,20 +1231,40 @@ class SalesController extends Controller
 
     public function change_status(Request $request)
     {
-        $saleId = $request->input('sales_id') ?? $request->input('id');
+        abort_unless(auth()->user()->has_access_to_route('sales-transaction.update'), 403);
 
-        app(AuditTrail::class)->record(
-            'sales_action_unavailable',
-            'attempted to change sales transaction status through an unimplemented endpoint',
-            [
-                'reference' => $saleId === null ? null : (string) $saleId,
-                'new_values' => json_encode(['result' => 'not_implemented'], JSON_INVALID_UTF8_SUBSTITUTE),
-            ]
-        );
+        $validated = $request->validate([
+            'sales_id' => ['required', 'integer'],
+            'status' => ['required', Rule::in(['ACTIVE', 'INACTIVE', 'CANCELLED', 'ABANDONED'])],
+        ]);
 
-        return response()->json([
-            'message' => 'Changing transaction status is not available through this endpoint. No changes were made.',
-        ], 501);
+        $changed = DB::transaction(function () use ($validated) {
+            $sale = SalesHeader::whereKey($validated['sales_id'])->lockForUpdate()->firstOrFail();
+            $previousStatus = $sale->status;
+
+            if (strtoupper(trim((string) $previousStatus)) === $validated['status']) {
+                return false;
+            }
+
+            $sale->status = $validated['status'];
+            $sale->save();
+
+            app(AuditTrail::class)->record(
+                'sales_transaction_status_changed',
+                'changed transaction status for #' . $sale->order_number,
+                [
+                    'subject_type' => SalesHeader::class,
+                    'subject_id' => (string) $sale->id,
+                    'reference' => (string) $sale->order_number,
+                    'old_values' => json_encode(['status' => $previousStatus], JSON_INVALID_UTF8_SUBSTITUTE),
+                    'new_values' => json_encode(['status' => $sale->status], JSON_INVALID_UTF8_SUBSTITUTE),
+                ]
+            );
+
+            return true;
+        });
+
+        return back()->with('success', $changed ? 'Transaction status updated.' : 'Transaction status is unchanged.');
     }
 
     public function destroy(Request $request)
