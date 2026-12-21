@@ -49,7 +49,8 @@ return [
     ],
 
     'sms' => [
-        'api_key' => env('SMS_API_KEY')
+        'api_key' => env('SMS_API_KEY'),
+        'test_key' => env('SMS_TEST_KEY'),
     ],
 
     'paymaya' => [

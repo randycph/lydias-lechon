@@ -37,7 +37,7 @@ use App\Models\Deliverablecities;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\Setting;
-use App\Models\Sms;
+use App\Services\ItextmoSmsService;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -940,15 +940,40 @@ Route::get('/test-cart-reminder', function () {
 //     ]);
 // });
 
-Route::get('tests/sms', function() {
-    try {
-        $sms = new Sms();
-        $salesHeader = SalesHeader::latest()->first();
-        $sms->send_sms('+639949532961', 'confirm_order', $salesHeader);
-    } catch (\Throwable $th) {
-        throw $th;
+Route::get('tests/sms', function (Request $request) {
+    $key = config('services.sms.test_key');
+    $providedKey = $request->query('key');
+
+    if (!is_string($key) || $key === '' || !is_string($providedKey) || !hash_equals($key, $providedKey)) {
+        return response()->json(['message' => 'Unauthorized.'], 403);
     }
-});
+
+    $validator = Validator::make($request->query(), [
+        'number' => ['required', 'string', 'regex:/^(09\d{9}|\+639\d{9})$/'],
+        'message' => ['required', 'string', 'max:160'],
+    ]);
+
+    if ($validator->fails()) {
+        return response()->json(['errors' => $validator->errors()], 422);
+    }
+
+    $number = $request->query('number');
+
+    if (str_starts_with($number, '09')) {
+        $number = '+63' . substr($number, 1);
+    }
+
+    $result = app(ItextmoSmsService::class)->send($number, $request->query('message'));
+
+    if (!$result['success']) {
+        return response()->json(['message' => 'The SMS provider request failed.'], 502);
+    }
+
+    return response()->json([
+        'message' => 'The SMS provider responded successfully. Check its response for delivery details.',
+        'provider_response' => $result['json'] ?? $result['body'],
+    ]);
+})->middleware('throttle:5,1');
 
 Route::get('update-order-number', function() {
     try {
