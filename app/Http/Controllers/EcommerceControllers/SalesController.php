@@ -73,7 +73,7 @@ class SalesController extends Controller
                 return redirect()->route('sales-transaction.index')->with('error', 'Confirmed orders past cutoff and forecasted cannot be updated.');
         }
         
-        $date_needed = '';
+        $date_needed = null;
         foreach($head->items as $item){
             if(!empty($item->delivery_date)){
                 $date_needed = $item->delivery_date;
@@ -161,7 +161,9 @@ class SalesController extends Controller
         // dd($request->all());
         $request->merge(['from_update_all' => true]);
 
-        $this->update_dateneeded($request);
+        if ($request->filled('update_dateneeded_id')) {
+            $this->update_dateneeded($request);
+        }
         $this->update_items($request);
 
         return back()->with('success', 'Sales details and items successfully updated!');

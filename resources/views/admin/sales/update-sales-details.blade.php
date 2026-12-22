@@ -467,7 +467,7 @@
                 return false;
             }
             $('#ui_total_new').val(parseInt($('#ui_total_new').val()) + 1);
-            var y = parseInt($('.uia_tr').length) + 1;
+            var y = parseInt($('#ui_total_new').val());
 
 
             var pael = '&nbsp;<input type="hidden" value="0" name="uia_paella' + y + '" id="uia_paella' + y + '">';
@@ -475,9 +475,9 @@
                 var pael = '<input type="checkbox" onchange="ui_change_qty(\'uia\',' + y + ');" value="' + i[2] +
                     '" name="uia_paella' + y + '" id="uia_paella' + y + '"> ' + addCommas(parseFloat(i[2]).toFixed(2));
             }
-            var s = '<tr id="ui_tr' + y + '" class="uia_tr">' +
+            var s = '<tr id="ui_new_tr' + y + '" class="uia_tr">' +
                 '<td><input type="hidden" name="product[]" value="' + i[3] +
-                '"><a href="#" class="btn btn-xs btn-danger" onclick="ui_removeitem(\'ui_tr' + y + '\');">x</a></td>' +
+                '"><a href="#" class="btn btn-xs btn-danger" onclick="ui_removeitem(\'ui_new_tr' + y + '\'); return false;">x</a></td>' +
                 '<td>' + i[0] + '<input name="uia_product' + y + '" value="' + i[3] + '" type="hidden"></td>' +
                 '<td>' +
                 '<input type="number" onchange="ui_change_qty(\'uia\',' + y + ');" class="form-control" title="' + y +
